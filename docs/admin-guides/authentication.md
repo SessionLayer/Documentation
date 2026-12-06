@@ -185,6 +185,24 @@ curl -s -X DELETE https://cp.example.com/v1/pins/$PIN_ID \
   -H "Authorization: Bearer $TOKEN"
 ```
 
+To offboard a person, revoke every live pin of their identity in one call. The
+identity matches in any letter case, as sign-in names it, and a repeat revokes
+nothing and still answers `200`. The pins are revoked together or not at all,
+and each gets its own `pin.revoke` audit entry with its id and fingerprint. It
+needs `user:manage`. Sessions already open on a revoked pin keep running, so
+[lock](locks.md) the identity first and revoke its pins second; the lock also
+keeps a login in flight from pinning a new key in between:
+
+```bash
+curl -s -X DELETE -G https://cp.example.com/v1/pins \
+  -H "Authorization: Bearer $TOKEN" \
+  --data-urlencode "identity=alice@example.com"
+```
+
+```json
+{"identity":"alice@example.com","revokedCount":2}
+```
+
 The unfiltered form is the one offboarding and incident review need, because
 the question there is "who still holds a pin", which you cannot ask if you
 have to name the person first. A pin authenticates on its own and outlives the

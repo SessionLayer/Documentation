@@ -161,9 +161,9 @@ A lock refuses new sessions and tears down live ones. It does not revoke the ide
 
 Impact: once the lock is released, the identity's pins work again without a fresh login.
 
-Workaround: to withdraw an identity's standing access, revoke its pins too: list them with
-`GET /v1/pins?identity=<identity>` and revoke each with `DELETE /v1/pins/{pinId}`. See
-[Authentication](admin-guides/authentication.md).
+Workaround: to withdraw an identity's standing access, lock it first, then revoke its pins, all
+of them in one call with `DELETE /v1/pins?identity=<identity>`. A pin revoke alone does not end
+sessions already open on it. See [Authentication](admin-guides/authentication.md).
 
 ### The Dashboard has no RP-initiated logout
 
