@@ -20,10 +20,10 @@ Prerequisites:
 
 | | Container (Kubernetes) | Bare-metal / VM (systemd) |
 |---|---|---|
-| Assets | `deploy/helm/sessionlayer-controlplane/`, or `deploy/kubernetes/control-plane.yaml` | `deploy/systemd/sessionlayer-control-plane.service` |
+| Assets | `deploy/helm/sessionlayer-controlplane/`, or the EXAMPLE `deploy/kubernetes/control-plane.yaml` | `deploy/systemd/sessionlayer-control-plane.service` |
 | Identity | non-root (uid 65532), read-only rootfs | `DynamicUser=yes`: no privileged port to bind, no local state to keep a stable UID for |
 | Config | a ConfigMap + a Secret, both plain `SPRING_*`/`SESSIONLAYER_*` env vars | one `EnvironmentFile` |
-| Egress control | `deploy/kubernetes/networkpolicy.yaml` | host firewall |
+| Egress control | the EXAMPLE `deploy/kubernetes/networkpolicy.yaml` | host firewall |
 
 Unlike the Gateway, the Control Plane binds no privileged port and keeps no
 local persistent state (every secret lives in Postgres or the mounted config
@@ -261,6 +261,10 @@ The chart's own `README.md` documents every value.
 the static-validation-only status they ship with.
 
 ### Kubernetes, plain manifests
+
+> **Note:** the manifests under `deploy/kubernetes/` are EXAMPLE manifests, not a promised
+> interface: their contents can change in any release. The [Helm charts](helm.md) are the
+> supported Kubernetes install, and their values are FROZEN.
 
 ```bash
 kubectl create namespace sessionlayer

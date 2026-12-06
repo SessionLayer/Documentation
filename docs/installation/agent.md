@@ -334,7 +334,8 @@ and works for nothing:
 `minControlChannels` stays at `1` by default. Raising it, with Gateways in
 different failure domains, is what makes a single Gateway outage a non-event.
 
-The plain manifests remain the non-Helm reference:
+The plain manifests are the non-Helm EXAMPLE, not a promised interface: their contents can change in
+any release.
 `deploy/kubernetes/agent-daemonset.yaml` carries the same posture, and
 `deploy/kubernetes/agent-networkpolicy.yaml` denies all inbound traffic and
 scopes egress to the Control Plane, the configured Gateways, and DNS. Their

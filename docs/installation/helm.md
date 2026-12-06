@@ -65,9 +65,10 @@ unrecoverable without deleting the node by hand; and the Control Plane's
 NetworkPolicy could not match the Agent DaemonSet, which must run with
 `hostNetwork`.
 
-The plain manifests under each repository's `deploy/kubernetes/` remain the
-reference for a deployment that does not use Helm, and remain **statically
-validated only** — they were not part of that install.
+The plain manifests under each repository's `deploy/kubernetes/` are EXAMPLE manifests for a
+deployment that does not use Helm. They are not a promised interface, their contents can change in
+any release, and they are validated statically only: they were not part of that install. The chart
+values are FROZEN.
 
 ## Nothing installs with a working credential
 
@@ -196,6 +197,29 @@ cannot guess, so narrowing it with `networkPolicy.ingressFromPodSelector` and
 All of this assumes a CNI that enforces NetworkPolicy. On one that does not,
 the objects are accepted by the API server and enforce nothing, which looks
 identical to a working policy from `kubectl`.
+
+## Where the charts and the binaries differ
+
+These defaults are accepted for 1.0, and changing any of them later would change behaviour, so they
+are FROZEN. Where a chart sets a different value than the binary, the chart's is the production
+posture.
+
+| Setting | Binary default | Chart default | Why |
+|---|---|---|---|
+| Gateway `ssh.source_ip_allowlist` | empty: every source address | required: an empty list refuses to render | The front door names the networks that may reach it. |
+| Gateway `ha.drain.readyz_addr` | empty: off | on, port `8081` | The load balancer needs `GET /readyz` to stop routing to a draining Gateway. |
+| Gateway `hardening.landlock.enabled` | `false` | `true` (not `required`) | On by default where the deployment can grant it. |
+| Gateway `hardening.seccomp.mode` | `off` | `enforce` | The same. |
+| Gateway `ssh.recorder.strict` | `true` | `true` | No recording, no session. |
+| Gateway `ssh.reeval.mid_session_expiry` | `run_to_ttl` | `run_to_ttl` | Standing sessions run to their grant expiry; JIT and break-glass end on time. |
+| Control Plane `sessionlayer.oidc.device.enforce-source-match` | `false` | `false` | A source mismatch is flagged and audited, not denied: users often approve from another network. |
+| Control Plane `sessionlayer.node.enrollment-approval-required` | `false` | `false` | A registered node is usable at once; turn it on to require an operator's approval. |
+| Agent `--min-control-channels` | `1` | `minControlChannels: 1` | Single-instance; HA deployments set `2`. |
+| Agent chart `hostNetwork` | not applicable | `false` | A deliberate opt-in: the Agent's splice address is the node's loopback only with host networking. |
+
+The Gateway's systemd unit sandboxes the process with systemd's own directives (`ProtectSystem=strict`,
+`NoNewPrivileges` and others). Landlock and seccomp come from `gateway.json` there, as in the binary:
+set `hardening.landlock.enabled` and `hardening.seccomp.mode` in the file.
 
 ## Verify a render before you apply it
 
