@@ -51,4 +51,5 @@
   - [Upgrades](operations/upgrades.md)
   - [Disaster recovery](operations/disaster-recovery.md)
   - [Troubleshooting](operations/troubleshooting.md)
+- [Known limitations](known-limitations.md)
 - [FAQ](faq.md)

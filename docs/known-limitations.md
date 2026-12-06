@@ -1,0 +1,303 @@
+# Known limitations
+
+These are the limits of SessionLayer 1.0.0: what it does not do, and what ships labelled
+EXPERIMENTAL, outside the compatibility promise. Each entry says what it means for you and what to
+do instead.
+
+## Not in 1.0
+
+### No upgrade from 0.0.x
+
+1.0.0 is a fresh install. 0.0.x databases, node and Gateway enrolments, and identities are not
+migrated, and no 1.0 component or tool reads SLREC1 recordings, the format 0.0.x wrote.
+
+Impact: an upgrade from 0.0.x is a new deployment. Recordings made before 1.0 stay readable only
+with 0.0.x tooling.
+
+Workaround: install 1.0 alongside the old deployment, re-enroll nodes and Gateways, and keep a
+0.0.x copy of the decrypt tool for as long as you retain pre-1.0 recordings. See
+[Upgrades](operations/upgrades.md).
+
+### No pre-1.0 protocol peers
+
+gRPC protocol 1.0 is retired. The Control Plane, Gateway and Agent speak protocol 1.1 only, and
+N-1 support starts with 1.1.
+
+Impact: a 0.0.x Gateway or Agent cannot talk to a 1.0 Control Plane.
+
+Workaround: run 1.0 components together.
+
+### No externally anchored audit root
+
+Audit events are hash-chained and recordings sit in object-locked storage, but the chain has no
+anchor outside your database.
+
+Impact: someone with write access to the audit database and its backups can rewrite history
+consistently. Only a copy held elsewhere, such as your SIEM's, shows the change.
+
+Workaround: forward audit events to a SIEM you control, and restrict database superuser access.
+See [Audit](admin-guides/audit.md) and the [trust model](security/trust-model.md).
+
+### No GitOps reconciler
+
+There is no Git reconciler, no `origin=git`, and nothing reverts drift.
+
+Impact: configuration changes through the REST API or the Dashboard only.
+
+Workaround: drive the [REST API](reference/api.md) from your own pipeline.
+
+### IdP group changes reach SSH access at the next login
+
+Group membership for SSH access comes from the user's last OIDC login, web or device flow, and
+counts as fresh for `sessionlayer.groups.snapshot-ttl` (12 hours by default). When membership is
+unknown or stale, group allows do not match, and group denies, locks and limits still apply.
+
+Impact: removing someone from an IdP group does not end their SSH access until their snapshot goes
+stale or they sign in again.
+
+Workaround: use a [lock](admin-guides/locks.md) for immediate denial.
+`GET /v1/group-snapshots?state=stale` lists the identities whose membership is stale, who must sign
+in again. See [RBAC](admin-guides/rbac.md).
+
+### The REST API does not accept client certificates
+
+mTLS is the scheme of the gRPC plane between the Control Plane, Gateways and Agents, not of the REST
+API.
+
+Impact: a REST client cannot authenticate with a certificate.
+
+Workaround: machines use OAuth client credentials, preferably `private_key_jwt`. See
+[Authentication](admin-guides/authentication.md#machine-identities).
+
+### No machine-token-to-SSH exchange
+
+A machine's OAuth token authenticates it to the REST API only.
+
+Impact: a service account cannot open an SSH session with its token.
+
+Workaround: give the machine a short-lived user certificate from a user CA the Gateway trusts, such
+as a Vault-issued one, or an admin-provisioned pin, whose TTL is at most
+`sessionlayer.authz.max-grant-ttl` (one hour by default). See
+[Authentication](admin-guides/authentication.md#machine-identities).
+
+### No node host-certificate issuance
+
+The platform does not issue host certificates to nodes. A node's host identity is verified against
+its pinned host key, or against a host certificate you register.
+
+Impact: each node's host key is pinned at enrollment, and a node that changes its host key needs
+its anchor updated.
+
+Workaround: pin the host key when you enroll the node. See [Nodes](admin-guides/nodes.md).
+
+### `policy_epoch` is reserved
+
+The decision context carries `policy_epoch`, which is always `0` in 1.0.
+
+Impact: a decision does not record which policy version it was made under.
+
+Workaround: policy changes take effect through `decision_ttl` re-validation (45 seconds by default)
+and locks, which apply at once.
+
+### Agents do not report labels, and agentless node health is unknown
+
+Node labels come from the Control Plane's node policy, never from the Agent. An agentless node's
+health stays `unknown` until a session connects to it.
+
+Impact: you cannot target nodes by labels the node reports about itself, and the Control Plane
+holds no liveness signal for agentless nodes.
+
+Workaround: assign labels with node policies, and monitor agentless nodes with your own checks.
+See [Nodes](admin-guides/nodes.md).
+
+### A Gateway crash loses the recordings of sessions in flight
+
+A recording is uploaded when its session ends. Until then it lives on the Gateway: in memory while
+it is under 8 MiB, then in a spool file that a restarted Gateway does not recover.
+
+Impact: a Gateway crash loses what its open sessions did. The sessions end with the Gateway, so
+nothing runs unrecorded; the Control Plane marks the lost recordings `failed` and writes a
+`recording.reap` audit event for each.
+
+Workaround: stop Gateways with `SIGTERM`, which drains sessions and finalizes their recordings. The
+Gateway's structured log and the node's `sshd` log still show what happened. See
+[Session recording](admin-guides/session-recording.md#when-a-recording-is-lost).
+
+### `strict: false` lets sessions run unrecorded
+
+Recording is strict by default: no recording, no session. The Gateway setting
+`ssh.recorder.strict: false` turns that off.
+
+Impact: with `strict: false`, a session whose recording cannot start, or fails mid-session, runs
+unrecorded, with only a warning in the Gateway's log.
+
+Workaround: keep the default. Break-glass sessions are recorded strictly whatever the setting says.
+
+### Recordings carry no channel id
+
+Concurrent channels of one session interleave in one recording stream, and an exec command is
+recorded as an input event.
+
+Impact: a replay of a session that ran several channels at once shows their output interleaved.
+
+Workaround: none in 1.0. The file-transfer and port-forward audit events identify those channels
+separately. See [Audit events](reference/audit-events.md).
+
+### A crashed Gateway's sessions keep counting against session limits
+
+A session's lease frees its slot when the Gateway ends the session. When a Gateway crashes, its
+sessions' leases stay until they lapse, at the latest at the grant's expiry.
+
+Impact: a user whose sessions ran through a crashed Gateway can hit their concurrent-session limit
+until those leases lapse.
+
+Workaround: release a stuck lease with `POST /v1/session-leases/{sessionLeaseId}/release`, which
+needs `lock:write` and an audited `reason`. See [API](reference/api.md) and
+[Session limits](admin-guides/session-limits.md).
+
+### A lock denies, but does not delete pins
+
+A lock refuses new sessions and tears down live ones. It does not revoke the identity's pinned keys.
+
+Impact: once the lock is released, the identity's pins work again without a fresh login.
+
+Workaround: to withdraw an identity's standing access, revoke its pins too: list them with
+`GET /v1/pins?identity=<identity>` and revoke each with `DELETE /v1/pins/{pinId}`. See
+[Authentication](admin-guides/authentication.md).
+
+### The Dashboard has no RP-initiated logout
+
+Signing out of the Dashboard ends its own session only.
+
+Impact: the IdP session stays signed in.
+
+Workaround: sign out at your IdP as well.
+
+### No CA-rotation trigger for Agent identities
+
+There is no surface for rotating the internal mTLS CA that issues Agent identities.
+
+Impact: an Agent renews its identity on its own schedule only.
+
+Workaround: send the Agent `SIGHUP` to renew its identity at once. See
+[Agent configuration](reference/config-agent.md).
+
+### No incident CA
+
+Signing fails closed when a CA signer is unavailable, and there is no standby incident CA to take
+over.
+
+Impact: while a signer is down, no new session starts, break-glass included.
+
+Workaround: keep the CA backend highly available, and keep the node's native SSH or console access
+as your recovery path. See [Certificate authorities](admin-guides/certificate-authorities.md).
+
+### NATS is the only coordination backend
+
+Other coordination backends exist only as an extension point. NATS must run behind a TLS and
+authentication sidecar with subject authorization.
+
+Impact: HA mode needs NATS plus a sidecar beside each Gateway.
+
+Workaround: follow [The NATS bus in production](admin-guides/high-availability.md#the-nats-bus-in-production).
+
+### Relay cap
+
+An owning Gateway carries at most 8 relayed sessions to one node at a time. The limit is fixed.
+
+Impact: the ninth concurrent session to one node that must be relayed through its owning Gateway is
+refused.
+
+Workaround: none in 1.0. Sessions that do not need a relay, because they enter at the owning
+Gateway, are not counted. See [High availability](admin-guides/high-availability.md).
+
+### One Gateway per Agent endpoint name
+
+An Agent matches a dial-back to the Gateway it dialled by `host:port`, and dial-back tokens are
+valid only at the issuing Gateway.
+
+Impact: several Gateways behind one load-balanced name do not work for Agents.
+
+Workaround: give each Gateway its own endpoint name, set its `ssh.agent.advertise_url` to exactly
+the endpoint configured on the Agent, and list each Gateway on the Agent. See
+[Install the Agent](installation/agent.md).
+
+### JIT grants have no source-IP condition
+
+A JIT grant cannot be limited to a source address. A source-IP deny rule still wins over it.
+
+Impact: an approved JIT request admits the requester from any address.
+
+Workaround: add deny rules with a source-IP condition for the nodes that need one. See
+[JIT access](admin-guides/jit-access.md).
+
+### OTP rate limiting is per source address
+
+OTP verification is rate-limited per client address, an IPv6 client per `/64`.
+
+Impact: users behind one NAT share a bucket and can exhaust it for each other.
+
+Workaround: raise `sessionlayer.auth.otp-verify.max` for a large NAT. See
+[Control Plane configuration](reference/config-control-plane.md).
+
+### No automated credential rotation, and no break-glass FIDO2 attestation
+
+Service-account credentials rotate by overlap only, and break-glass security keys are not checked
+for attestation.
+
+Impact: rotation is a manual issue, deploy and revoke, and a break-glass key's make is not
+verified.
+
+Workaround: track `expiringSoon` on `GET /v1/service-accounts/{serviceAccountId}/credentials` to
+plan rotations, and register break-glass keys from devices you control.
+
+### The end-to-end latency objective is unmeasured
+
+The objective of at most one second at the 95th percentile, from SSH authentication to a shell, has
+no load harness yet. The Control Plane's authorization and signing latencies are measured and
+alerted on.
+
+Impact: end-to-end session-establishment latency is not proven.
+
+Workaround: watch `sessionlayer.session.establishment` and `sessionlayer.cert.sign`. See
+[Metrics](reference/metrics.md).
+
+### Cloud KMS backends are validated against emulators
+
+The AWS KMS and Azure Key Vault CA backends are tested against API emulators (local-kms and Lowkey
+Vault), not live cloud accounts.
+
+Impact: a provider behaviour the emulators do not reproduce is untested.
+
+Workaround: validate a CA backend in your own account before relying on it, for example by signing
+a session in a staging deployment.
+
+### The pre-GA soak is reduced-scale
+
+The 7-day soak ran on a single 2-CPU, 7 GB host using kind. It shows stability and the lock,
+quarantine, Control Plane kill and drain drills under a small synthetic load.
+
+Impact: it does not show production-scale capacity, behaviour across real failure domains, or
+performance.
+
+Workaround: run your own load and failure tests at your scale before production. See
+[Capacity planning](operations/capacity-planning.md).
+
+## Experimental in 1.0
+
+These ship, labelled, outside the compatibility promise: they can change or go in any minor release.
+
+| Feature | Notes |
+|---|---|
+| ProxyJump (`ssh.proxy_jump.enabled`, off by default) | While enabled, `ssh -L` is unavailable, jump hops skip per-channel admission, the Control Plane signs a host certificate for any principal before authorization, hops are outside the connection caps, and deny and lock on hops have no test through a real Control Plane. See [Gateway configuration](reference/config-gateway.md). |
+| OIDC back-channel logout (`POST /v1/auth/backchannel-logout`) | Under the default email identity claim, most logout tokens name no one, and the request is refused. See [Authentication](admin-guides/authentication.md). |
+| The Gateway↔Gateway relay wire protocol, and the Gateway counters `peer_relays_*`, `presence_*` and `node_unreachable` | See [Metrics](reference/metrics.md). |
+| The audit forwarder's JSON format, and the Gateway log's `outcome=` vocabulary | See [Audit](admin-guides/audit.md). |
+| The Agent `update` subcommand, `io_backend: uring`, and `sessionlayer-gateway io-backend` | `uring` changes no I/O in shipped builds. See [Agent configuration](reference/config-agent.md) and [Gateway configuration](reference/config-gateway.md). |
+
+## See also
+
+- [FAQ](faq.md)
+- [Trust model](security/trust-model.md)
+- [Upgrades](operations/upgrades.md)
+- [Production hardening](security/hardening.md)

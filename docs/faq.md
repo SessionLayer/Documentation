@@ -73,7 +73,8 @@ Not in this release. A Git reconciler was designed but descoped by decision.
 Everything
 is manageable via the [REST API](reference/api.md), which your own pipeline
 can drive, and the Dashboard. Nothing in these docs describes a GitOps flow,
-because none exists.
+because none exists. [Known limitations](known-limitations.md) lists what else
+1.0 does not do.
 
 ## Can a session survive a Gateway restart or failure?
 
