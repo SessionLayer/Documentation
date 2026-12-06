@@ -105,6 +105,18 @@ Every rate limit keyed by client address counts an IPv4 client per address and a
 | `sessionlayer.authz.max-grant-ttl` | duration | `PT1H` | Cluster ceiling on a grant's expiry, and it **always applies**. It is one term of a longer `min` - see [Session limits](../admin-guides/session-limits.md) for the whole formula; restating part of it here is how the eight-hour default came to be documented as achievable when this ceiling silently caps it at one. |
 | `sessionlayer.authz.context-signer-cert-ttl` | duration | `PT24H` | Validity of the decision-context signer leaf, re-minted from the internal mTLS CA at startup. Gateways pin the CA, not the leaf. |
 
+## IdP group membership (`sessionlayer.groups.*`)
+
+How data-plane rules, locks and session-limit policies read an identity's IdP
+groups. [RBAC](../admin-guides/rbac.md#where-an-identitys-groups-come-from)
+explains the snapshot these keys govern.
+
+| Key | Type | Default | Effect |
+|---|---|---|---|
+| `sessionlayer.groups.snapshot-ttl` | duration | `PT12H` | How long a group assertion stays fresh, measured from the token's `iat`. A group allow matches only a fresh snapshot. Minimum `PT1M`; a smaller value refuses startup. |
+| `sessionlayer.groups.stale-policy` | `deny` \| `last-known` | `deny` | What stale or missing membership means for group-targeted deny rules, locks and session limits. `deny`: they apply. `last-known`: only the last asserted groups count, so an identity that never signed in escapes them. Group allows never match unknown membership under either value. |
+| `sessionlayer.groups.max-lock-expansion` | int | `10000` | The most live identities the CP names in one group lock on one Gateway's lock feed; only that Gateway's sessions count. Past it that Gateway receives the lock for all its sessions (`all`). Must be at least 1. |
+
 ## Lock feed (`sessionlayer.locks.*`)
 
 A replica pushes the lock changes made through it to the Gateways streaming from it. A change made

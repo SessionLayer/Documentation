@@ -57,7 +57,11 @@ curl -s https://cp.example.com/v1/session-limit-policies \
 ```
 
 The selector uses the same shape as [rule identity selectors](rbac.md)
-(`identities` / `groups` / `all`) and must name a non-empty population; a
+(`identities` / `groups` / `all`). A `groups` selector matches the CP's group
+snapshot, and under the default stale policy it also applies to identities
+whose membership is unknown
+([details](rbac.md#where-an-identitys-groups-come-from)). The selector must
+name a non-empty population; a
 policy with no knobs set, or a value below 1, is rejected with a `422`. There
 is no way to store a policy that limits nothing. Every stored value is
 enforced; nothing on this API is decorative.

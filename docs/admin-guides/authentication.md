@@ -86,7 +86,10 @@ URL.
 
 ID tokens are validated strictly (signature against the IdP's JWKS with an
 algorithm allow-list, `iss`, `aud`, `nonce`, expiry), and group claims map to
-logins *server-side*: a user never picks an arbitrary Linux principal.
+logins *server-side*: a user never picks an arbitrary Linux principal. Each
+sign-in also refreshes the CP's group snapshot for the identity, which every
+later SSH connect is authorized against, whatever credential it uses. See
+[RBAC](rbac.md#where-an-identitys-groups-come-from).
 
 ## Pinning: why the second login is silent
 

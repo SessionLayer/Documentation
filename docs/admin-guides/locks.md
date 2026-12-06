@@ -83,6 +83,36 @@ any facet is denied.
 }
 ```
 
+A `groups` facet matches against the Control Plane's group snapshot, not
+anything the Gateway reports. Under the default stale policy it also matches
+every identity whose membership is unknown: a stale snapshot, or none. Before
+the CP pushes a group lock to the Gateways, it lists in the lock's
+`identities` each identity with a live session that the lock covers, so the
+Gateways tear those sessions down by identity. Each Gateway's list holds
+only identities with a live session on that Gateway, so no Gateway can add
+names to the lists other Gateways receive. Each new capture re-sends the
+group locks to the Gateways connected to that CP replica; Gateways on other
+replicas, and sessions whose snapshot has just gone stale, get the new list
+at the next lock-feed resync. If a group lock covers more than
+`sessionlayer.groups.max-lock-expansion` live identities on one Gateway
+(default 10000), that Gateway receives it as a lock on all its sessions,
+because a partial list would leave some members' sessions running.
+[RBAC](rbac.md#where-an-identitys-groups-come-from) explains the snapshot.
+
+A group lock does not tear down a [break-glass](break-glass.md) session
+because the holder's membership is unknown; only a last-known member's
+break-glass session is torn down. The Gateway matches a lock per identity,
+so an identity with both a break-glass session and an ordinary one keeps the
+ordinary one too. The Gateway re-checks that ordinary session with the CP,
+which refuses it, only when a new channel opens after its cached decision is
+older than the decision TTL (`sessionlayer.authz.decision-ttl`, 45 seconds;
+the Gateway caps it at 60). Channels already open are not cut: they run until
+the grant expires, the session deadline or the idle timeout.
+
+> **Warning:** a group change at the IdP reaches SSH only at the user's next
+> sign-in or when their snapshot goes stale. To cut one person off now, lock
+> the identity, not the group.
+
 An empty target is rejected at ingest: a fleet-wide lock is never implicit.
 To deny everything (the "stop the world" move), you must say so explicitly:
 

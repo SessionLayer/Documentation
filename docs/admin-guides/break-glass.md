@@ -108,6 +108,17 @@ matching lock still denies, with the activation and alert standing as
 evidence of the attempt; the session starts strictly recorded, time-boxed to
 the policy TTL with grace-then-kill expiry.
 
+A lock that targets a group matches a break-glass connect only on the groups
+the IdP last asserted for the identity. Unknown membership (a stale group
+snapshot, or none) never blocks break-glass, because break-glass must not
+depend on the IdP. When that happens, the `authz.decision` and
+`breakglass.activation` events carry
+`detail.group_membership_unknown_ignored: "true"`, so the review sees that the
+group lock could not be checked. For the same reason, a group lock pushed
+later does not tear down a break-glass session whose holder's membership is
+unknown. A last-known member is still denied, and their break-glass session
+torn down. Locks on identities, nodes, principals and labels apply as usual.
+
 > **Warning:** "recording could not start" kills a break-glass session by
 > design. The message is `session cannot start: recording unavailable`. If
 > that fires during a real incident, the recording backend (customer key
