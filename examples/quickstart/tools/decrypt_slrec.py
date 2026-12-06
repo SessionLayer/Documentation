@@ -403,11 +403,15 @@ def _strict_json(text: str):
 
 
 def payload_recording_id(first_record: bytes) -> str | None:
-    """R3: the header record's sessionlayer.recording_id; None when it is missing, the
-    record is not UTF-8 JSON, or any object in it repeats a member name."""
+    """Step 6: the header record's sessionlayer.recording_id; None when it is missing,
+    the record is not one UTF-8 JSON text without a BOM, or any object in it repeats a
+    member name (R1, R3). Raises _LimitExceeded when the record nests deeper than the
+    JSON parser goes: a local limit (Section 10.8), not evidence about the object."""
     try:
         rid = _strict_json(first_record.decode("utf-8"))["sessionlayer"]["recording_id"]
-    except (ValueError, KeyError, TypeError, RecursionError):
+    except RecursionError:
+        raise _LimitExceeded from None
+    except (ValueError, KeyError, TypeError):
         return None
     return rid if isinstance(rid, str) else None
 
@@ -457,7 +461,12 @@ def read_recording(path: str, keyring: dict, record: dict | None = None) -> Verd
         if (v.object_sha256, v.object_len) != anchored_bytes:
             raise ObjectChanged
         v.record_status = record.get("status")
-        field = check_record(v, record)
+        try:
+            field = check_record(v, record)
+        except _LimitExceeded:
+            v.structure, v.error = "invalid", "limit_exceeded"
+            v.detail = "the header record nests deeper than this reader's JSON parser goes"
+            return v
         if field:
             v.authenticity, v.mismatch_field = "mismatch", field
     return v
@@ -509,7 +518,7 @@ _MEANING = {
     "malformed_trailer": "a broken writer, or a forgery by a key holder",
     "trailer_mismatch": "a broken writer, or a forgery by a key holder",
     "chain_mismatch": "a broken writer, or a forgery by a key holder",
-    "limit_exceeded": "the object is larger than any SLREC2 object can be",
+    "limit_exceeded": "a limit of this reader, not a sign of tampering",
 }
 
 

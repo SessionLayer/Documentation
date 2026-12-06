@@ -1328,6 +1328,20 @@ def build(out_dir: str) -> str:
             else outcome("complete", "mismatch", w.plaintexts, field="recording_id")
         )
         mf.add(name, "local", description, o, expected, cp_record=c)
+    # A header record nested deeper than any Python's JSON parser goes. It is valid JSON with
+    # the right recording ID, so the reader must report its own limit (Section 10.8), not a
+    # mismatch: INVALID(limit_exceeded) with the authenticity the digest established.
+    depth = 1_000_000
+    nested = hdr.replace(b'"height":24', b'"height":24,"nest":' + b"[" * depth + b"]" * depth)
+    o, c, w = write([nested, event(0.5, "o", "hi\r\n")], rng=hashlib.sha256(b"nest").digest())
+    mf.add(
+        "local-header-nesting-limit",
+        "local",
+        "a header record nested 10^6 deep: the parser's limit, reported as limit_exceeded",
+        o,
+        outcome("invalid", "anchored", error="limit_exceeded"),
+        cp_record=c,
+    )
     o, c, w = write(budget=MIN_OBJECT_LEN + FRAME_HEADER_LEN + TAG_LEN + 50)
     assert w.status == TRUNCATED and len(w.payload) == 50 and b"\n" not in w.payload
     mf.add(

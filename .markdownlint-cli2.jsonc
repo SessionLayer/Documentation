@@ -8,5 +8,5 @@
     "MD036": false
   },
   "globs": ["**/*.md"],
-  "ignores": ["node_modules/**", "product/**"]
+  "ignores": ["node_modules/**", "product/**", "examples/quickstart/tools/tests/vectors/**"]
 }

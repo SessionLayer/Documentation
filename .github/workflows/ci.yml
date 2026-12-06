@@ -23,20 +23,24 @@ jobs:
       - name: markdownlint
         run: npm exec --yes -- markdownlint-cli2@0.18.1
 
+      # The SLREC2 vectors in examples/quickstart/tools/tests/vectors/ are the
+      # Contracts tag pinned in contracts.lock, byte for byte.
+      - name: Contract drift check (contracts.lock)
+        run: scripts/vendor-contracts.sh --check
+
       - name: Build the recording decrypt tool image
         run: docker build -t decrypt-slrec examples/quickstart/tools
 
       # Every SLREC2 vector through the decryptor the image ships, on the image's
-      # Python and pinned cryptography. When Contracts publishes its generated vectors
-      # (contracts/recording/vectors/, slrec-v2.md Section 16.1), vendor that directory
-      # to examples/quickstart/tools/tests/vectors/ and append
-      # `--vectors tests/vectors/slrec2-vectors.json` to the command.
+      # Python and pinned cryptography: the cases the tests build, and the shared
+      # vectors Contracts publishes (slrec-v2.md Section 16).
       - name: SLREC2 vectors through the decrypt tool
         run: >-
           docker run --rm -e PYTHONDONTWRITEBYTECODE=1
           -v "$PWD/examples/quickstart/tools:/src:ro" -w /src
           --entrypoint python decrypt-slrec
           tests/test_decrypt_slrec.py --tool /opt/decrypt_slrec.py
+          --vectors tests/vectors/slrec2-vectors.json
 
 
 
