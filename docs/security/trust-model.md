@@ -71,7 +71,11 @@ non-existence):
    client configs (see the Gateway-verification section of
    [SSH access](../user-guide/ssh-access.md); the ProxyJump risk below is
    the same boundary).
-3. The Control Plane never observes session plaintext.
+3. The Control Plane never observes session plaintext. It does receive the
+   metadata the Gateway reports for the audit log when a session ends: the
+   path, direction, size and SHA-256 of each file transfer, and the
+   capability, direction, target and byte counts of each port forward. Treat
+   the audit log as sensitive accordingly.
 4. A deny, lock, or authorization decision never fails open. Allow may fail
    open in narrow, documented ways; deny always fails closed, and deny
    wins, including when the Control Plane is down, when the lock feed is

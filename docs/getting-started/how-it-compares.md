@@ -25,8 +25,9 @@ features, and each one links to the page that explains the trade.
 - Self-hosted and open. GPL-3.0, your infrastructure, your Postgres, your
   object store, your identity provider. There is no SaaS control plane and
   no phone-home.
-- Operable in two sizes. A single-instance mode whose only dependency is
-  Postgres, and an opt-in HA mode (multiple Control Planes and Gateways,
+- Operable in two sizes. A single-instance mode, one Control Plane process
+  and one Gateway process whose only dependencies are Postgres and an
+  object-lock store, and an opt-in HA mode (multiple Control Planes and Gateways,
   gateway-to-gateway relay) when you need it.
 
 ## What SessionLayer deliberately does not do

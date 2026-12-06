@@ -269,9 +269,15 @@ the new credential, deploy it, then revoke the old one.
 `GET /v1/service-accounts/{serviceAccountId}/credentials` marks a credential
 with under 14 days left as `expiringSoon`.
 
-Service accounts are first-class RBAC principals: bind them platform roles
-like any user, and target them in data-plane rules for machine SSH.
-Revocation is immediate for new sessions.
+Service accounts are first-class platform-RBAC principals: bind them platform
+roles like any user. Revocation is immediate: a revoked credential gets no new
+token, and a token already issued expires within the token lifetime.
+
+A machine token does not open SSH sessions: 1.0 has no token-to-SSH exchange.
+For machine SSH, give the machine a short-lived user certificate from a user CA
+the Gateway trusts, such as a Vault-issued one, or an admin-provisioned
+[pin](#pinning-why-the-second-login-is-silent) whose TTL is at most `sessionlayer.authz.max-grant-ttl`, and
+target that identity in data-plane rules.
 
 ## REST API authentication schemes
 

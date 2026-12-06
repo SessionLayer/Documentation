@@ -215,7 +215,7 @@ Operator-authored desired state. Every row carries `origin`, except `policy_epoc
 | `config.breakglass_policy` | A named record each break-glass activation references. It holds no settings: break-glass behaviour (strict recording, mandatory review, both authentication paths) is fixed. |
 | `config.service_account` | Machine-consumer definition. Issued credentials are runtime. |
 | `config.session_limit_policy` | Per-identity overrides of `max_concurrent_sessions` / `max_session_seconds` / `idle_timeout_seconds`. Cluster defaults live in `operator_settings`. |
-| `config.policy_epoch` | Singleton (`singleton boolean UNIQUE CHECK (singleton = true)`) monotonic epoch. The application bumps it on a config change; a decision snapshots it into `ssh_session` and `audit_event`. |
+| `config.policy_epoch` | Singleton (`singleton boolean UNIQUE CHECK (singleton = true)`) monotonic epoch, reserved: nothing bumps it in 1.0, so it stays `0`. A decision snapshots it into `ssh_session` and `audit_event`. |
 | `config.operator_settings` | Singleton cluster settings: KEK reference, `default_ca_backend`, `audit_retention_days` (default 365), `default_worm_mode` (default `governance`), `otp_ttl_seconds` (default 120, CHECK 60-300), the session-limit defaults, the recording fields below, and the self-disabling `bootstrap_admin_subject` / `bootstrap_credential_hash` / `bootstrap_completed` / `bootstrap_completed_at`, which are runtime-managed rather than operator-editable. |
 
 Recording is provisioned through `operator_settings`, and the Control Plane holds only the public
