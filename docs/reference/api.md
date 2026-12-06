@@ -87,37 +87,36 @@ different request body is a `422`. Keys are retained for a bounded TTL
 
 ### Errors
 
-Errors the API itself raises are RFC 9457 problem details with media type
-`application/problem+json`:
+Every error the API returns is an RFC 9457 problem document with media type
+`application/problem+json`, including the `401` and `403` of the security layer, an unknown route,
+and a body that cannot be read. A `403` for a missing permission looks like this:
 
 ```json
-{
-  "type": "about:blank",
-  "title": "Forbidden",
-  "status": 403,
-  "detail": "Missing permission rbac:write."
-}
+{"type":"about:blank","title":"Forbidden","status":403}
 ```
 
-Status codes follow a consistent pattern: `400` malformed input, `403` missing permission, `404` not
-found, `409` conflict (duplicate, stale version, or a refused state transition), `422` semantically
-invalid configuration rejected before commit.
+Match on `type` together with `status`. `title` and `detail` are for people: do not parse them.
+`detail` is present when the Control Plane has something specific to say, such as the field a `422`
+rejected.
 
-> **Note:** `400` is the exception, on every endpoint. A request body that fails
-> deserialization or schema validation is rejected by the framework before it
-> reaches any handler, so it does not get a problem document. It returns
-> `application/json` with the server's default error shape instead:
->
-> ```json
-> {"timestamp":"2026-07-29T20:58:22.713Z","path":"/v1/rules","status":400,
->  "error":"Bad Request","requestId":"9ae7469a-250"}
-> ```
->
-> This covers an unknown enum value, malformed JSON, and a missing required
-> field alike. The status code and the `requestId` are reliable - correlate on
-> that - but do not parse `title`/`detail` from a `400`; they are absent. Every
-> error raised by the application, including `403`, `404`, `409` and `422`, is a
-> genuine problem document.
+| `type` | Status | Meaning |
+|---|---|---|
+| `about:blank` | `400` | The request cannot be read: malformed JSON, a wrong type or unknown enum value, a missing required field, a bad path or query parameter, an unrecognised cursor. |
+| `about:blank` | `401` | No credential, or one the Control Plane does not accept. The `WWW-Authenticate` challenge is kept. |
+| `about:blank` | `403` | The credential is valid, but its platform-RBAC bindings do not grant the operation. |
+| `about:blank` | `404` | The addressed resource or route does not exist. |
+| `about:blank` | `409` | A conflict with the resource's current state: a stale `version`, a duplicate name, a refused state transition. |
+| `about:blank` | `429`, `503`, `504` | Rate limited; not ready to serve; the request outlived the Control Plane's request deadline. |
+| `https://sessionlayer.github.io/problems/validation-error` | `422` | Well-formed, but semantically invalid configuration, rejected before commit. |
+| `https://sessionlayer.github.io/problems/idempotency-key-conflict` | `422` | An `Idempotency-Key` reused with a different request body. |
+
+An `about:blank` problem's `title` is the status code's reason phrase. Treat a `type` you do not
+recognise as `about:blank`. The catalog is `contracts/openapi/problems.md`.
+
+Two operations answer in another shape, fixed by another specification or by the operation itself:
+the token endpoint's `400` and `401` are the RFC 6749 error object (see [Machine tokens](#machine-tokens)),
+and `POST /v1/bootstrap/claim` answers with its own `{"status": ...}` object (see
+[Bootstrap](#bootstrap)).
 
 ### Optimistic concurrency
 
@@ -182,9 +181,9 @@ Send `credential` (the printed value) and `subject` (the identity to make admin)
 plain `{"status": ...}` object rather than an RFC 9457 problem document, on every status code:
 `provisioned`, `already_completed`, `not_available` (no credential is armed), or
 `invalid_credential`. It is the one endpoint whose *success and application-level* responses
-deliberately avoid problem details, and the contract records that as an intentional exception -
-distinct from the framework-level `400` shape described under [Errors](#errors), which applies
-everywhere.
+deliberately avoid problem details, and the contract records that as an intentional exception. A
+request the Control Plane cannot read at all is still an `about:blank` `400` problem, as everywhere
+(see [Errors](#errors)).
 
 The claim can succeed at most once per deployment. A concurrent second claim always observes
 `already_completed`. The flip is a single conditional update, so there is no window in which two
@@ -533,12 +532,9 @@ key id). Either is a `422` on a Control Plane that has not configured that backe
 procedures and [Production hardening](../security/hardening.md) for the KEK that protects whatever
 remains on `local`.
 
-The `CaAlgorithm` enum in the contract is wider than what any backend can produce: it also carries
-`ed25519`, `rsa-2048` and `rsa-4096`, matching the `ca_config.algorithm` CHECK exactly so a row an
-upgraded deployment already holds can still be read back, and every backend other than `local`
-produces only `ecdsa-p256` of the three ECDSA curves. This API refuses to create a CA on, or update one onto, any
-of the three non-ECDSA algorithms, and none of them can be assembled into a signer. See
-[Data model](data-model.md#enums) for why the two layers differ.
+The `CaAlgorithm` enum in the contract is exactly the `ca_config.algorithm` CHECK: the three ECDSA
+curves, each of which can sign. `local` signs with all three, and every other backend produces only
+`ecdsa-p256`, so a CA on a key-service backend with `ecdsa-p384` or `ecdsa-p521` is a `422`.
 
 `GET /v1/cas/{caKind}/public-key` returns the active CA's public key in the two forms an operator
 needs: `publicKeySpkiDer` (base64) and `opensshPublicKey`, the one-line form that goes straight into
@@ -620,19 +616,19 @@ an `approvalChain` of 0–3 levels (each level naming who may approve).
 
 ## Break-glass policies
 
-How break-glass behaves when used. Requires `breakglass:manage`.
+Named records that each break-glass activation references. Requires `breakglass:manage`.
 
 | Operation | What it does | Notes |
 |---|---|---|
 | `GET /v1/breakglass-policies` | List break-glass policies | Cursor-paginated |
-| `POST /v1/breakglass-policies` | Create a policy | Empty `alertTarget` or bad `authPath` is a `422` |
+| `POST /v1/breakglass-policies` | Create a policy | Duplicate `name` is a `409` |
 | `GET /v1/breakglass-policies/{breakglassPolicyId}` | Get one policy | |
-| `PUT /v1/breakglass-policies/{breakglassPolicyId}` | Update mutable fields | `name` immutable; `version` required |
 | `DELETE /v1/breakglass-policies/{breakglassPolicyId}` | Delete a policy | Idempotent |
 
-Fields: `recordingStrict` (strict recording is always forced for break-glass sessions),
-`alertTarget` (where the on-use alert fires), `reviewRequired`, and `authPath` (`fido2` or
-`offline_code`, the IdP-independent authentication paths).
+A policy has only a `name`, and there is no update operation. Break-glass behaviour is fixed rather
+than configured: the session is always recorded in strict mode, every use raises the
+`breakglass.authenticated` audit event, every activation awaits a review, and both the FIDO2 key and
+the offline-code paths are always available.
 
 ## Operator settings
 
