@@ -52,6 +52,10 @@ scrape_configs:
       token_url: https://cp.example.com/v1/oauth2/token
 ```
 
+A `client_secret` stops authenticating after 90 days unless it was issued with a longer
+`ttlSeconds` (at most 365 days), and the scrape then fails. Rotate it before that: the account's
+credential list marks it `expiringSoon` 14 days ahead.
+
 > **Warning:** bind that account `metrics:read` alone. The vocabulary grew a twenty-first
 > permission rather than reusing `audit:read` for exactly this reason: a scraper holding
 > `audit:read` could read the entire audit trail, which is a worse exposure than the one the

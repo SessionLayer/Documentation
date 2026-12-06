@@ -105,7 +105,7 @@ the two differ, the API's set is the one a call must satisfy; [API reference](ap
 | identity status | `agent_identity.status`, `gateway_identity.status` | `active`, `locked`, `revoked` | `active` |
 | credential status | `service_account_credential.status` | `active`, `revoked` | `active` |
 | join method | `agent_identity.join_method`, `gateway_identity.join_method`, `join_token.join_method` | `token`, `oidc`, `mtls` | none |
-| SA auth method | `service_account.auth_method`, `service_account_credential.credential_type` | `private_key_jwt`, `mtls`, `client_secret` | `private_key_jwt` |
+| SA auth method | `service_account.auth_method`, `service_account_credential.credential_type` | `private_key_jwt`, `client_secret` | `private_key_jwt` |
 | CA kind | `ca_config.ca_kind` | `user`, `session`, `host`, `mtls` | none |
 | CA backend | `ca_config.backend`, `operator_settings.default_ca_backend` | `local`, `aws_kms`, `azure_keyvault`, `vault` | `local` on `operator_settings`, none on `ca_config` |
 | CA algorithm | `ca_config.algorithm` | `ecdsa-p256`, `ecdsa-p384`, `ecdsa-p521`, `ed25519`, `rsa-2048`, `rsa-4096` | `ecdsa-p256` |

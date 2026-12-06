@@ -173,11 +173,11 @@ live in [session-limit policies](api.md).
 
 | Key | Type | Default | Effect |
 |---|---|---|---|
-| `sessionlayer.machine.issuer` | string | `sessionlayer://cp` | The `iss` stamped into (and required on) machine tokens. |
+| `sessionlayer.machine.issuer` | string | `sessionlayer://cp` | The `iss` stamped into (and required on) machine tokens, and the issuer identifier of the token endpoint. Set it to this Control Plane's own `https` URL with no path, for example `https://cp.example.com`, to accept `private_key_jwt` client assertions (their `aud` must be exactly this value) and to serve RFC 8414 metadata at `/.well-known/oauth-authorization-server`. Any other value refuses every assertion as `invalid_client`, answers the metadata path with `404`, and logs a startup warning. |
 | `sessionlayer.machine.audience` | string | `sessionlayer-cp-api` | The `aud` stamped into machine tokens. |
 | `sessionlayer.machine.token-ttl` | duration | `PT5M` | Machine-token lifetime. |
 | `sessionlayer.machine.clock-skew` | duration | `PT30S` | Tolerance for token expiry validation. |
-| `sessionlayer.machine.max-assertion-age` | duration | `PT5M` | Max age of a presented `private_key_jwt` client assertion. |
+| `sessionlayer.machine.max-assertion-age` | duration | `PT5M` | How far in the future a `private_key_jwt` client assertion's `exp` may be. A later `exp` is refused as `invalid_client`. |
 
 ## Node lifecycle (`sessionlayer.node.*`)
 
@@ -244,8 +244,9 @@ not the default endpoint's `9000`, so the quickstart sets the endpoint explicitl
 ## REST security (`sessionlayer.rest-security.*`)
 
 > **Warning:** HTTP Basic is not a first-class scheme. Enabling it is a discouraged escape hatch:
-> it emits a startup warning and should sit behind mTLS plus the CIDR allow-list. Prefer the three
-> first-class schemes (see the [API reference](api.md)).
+> it admits only requests from `allowed-cidrs`, the Control Plane refuses to start when it is enabled
+> with an empty or unparseable list, and it logs a warning at every startup while it is on. Prefer
+> the two first-class schemes (see the [API reference](api.md)).
 
 | Key | Type | Default | Effect |
 |---|---|---|---|

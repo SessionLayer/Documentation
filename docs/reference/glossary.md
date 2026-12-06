@@ -47,7 +47,7 @@ in context; every other page uses them consistently.
 | recording | The sealed asciicast of a session (terminal I/O, SFTP/SCP file metadata, never file content), encrypted to the customer recording key, hash-chained, and stored in the WORM bucket. |
 | relay token | The single-use token (`SLGW1` format) authorizing one Gateway-to-Gateway byte relay for one session. |
 | selector | A shape-validated matching object in rules and policies (identity selectors, node label selectors), validated before commit. |
-| service account | A first-class machine identity for the API: defined once, issued rotatable credentials, authenticated via `private_key_jwt`, mTLS, or (discouraged) a static secret. |
+| service account | A first-class machine identity for the API: defined once, issued rotatable credentials, authenticated at the token endpoint with `private_key_jwt` or (discouraged) a static `client_secret`. |
 | session | One recorded SSH connection through a Gateway: authenticated, authorized against policy, certificate-issued, bridged, recorded, and audited end to end. |
 | session CA | The certificate authority that signs the short-lived per-session certificate the Gateway presents to the node. Nodes trust it via one `TrustedUserCAKeys` line. |
 | SLREC1 | The recording seal format: each recording is encrypted with a fresh data key sealed to the customer recording key (ECIES P-256), so only the key holder can decrypt. |

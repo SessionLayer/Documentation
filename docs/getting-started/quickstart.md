@@ -113,11 +113,13 @@ platform admin, the claim is audited, and this endpoint is dead from here on.
 
 Mint an API token for the admin (the platform's OAuth client-credentials flow;
 tokens live five minutes, so re-run this line whenever a later call answers
-401; the longer steps below re-mint it for you):
+401; the longer steps below re-mint it for you). The request is a form post,
+and the service account authenticates with HTTP Basic, as OAuth 2.0 specifies:
 
 ```bash
-TOKEN=$(curl -s http://127.0.0.1:8080/v1/oauth2/token -H 'Content-Type: application/json' \
-  -d '{"grant_type":"client_credentials","client_id":"quickstart-admin","client_secret":"quickstart-admin-dev-secret"}' | jq -r .access_token)
+TOKEN=$(curl -s -u quickstart-admin:quickstart-admin-dev-secret \
+  --data-urlencode grant_type=client_credentials \
+  http://127.0.0.1:8080/v1/oauth2/token | jq -r .access_token)
 ```
 
 ## 3. Enroll the node
@@ -230,8 +232,9 @@ pin, both connection attempts) is already in one correlated audit stream.
 Pull the session's own trail:
 
 ```bash
-TOKEN=$(curl -s http://127.0.0.1:8080/v1/oauth2/token -H 'Content-Type: application/json' \
-  -d '{"grant_type":"client_credentials","client_id":"quickstart-admin","client_secret":"quickstart-admin-dev-secret"}' | jq -r .access_token)
+TOKEN=$(curl -s -u quickstart-admin:quickstart-admin-dev-secret \
+  --data-urlencode grant_type=client_credentials \
+  http://127.0.0.1:8080/v1/oauth2/token | jq -r .access_token)
 SESSION=$(curl -s "http://127.0.0.1:8080/v1/sessions" -H "Authorization: Bearer $TOKEN" \
   | jq -r '.items | sort_by(.startedAt) | last | .id')
 curl -s "http://127.0.0.1:8080/v1/audit-events?correlationId=$SESSION" \
@@ -251,8 +254,9 @@ The session was recorded as it flowed through the Gateway, sealed, and written
 to the WORM store. Wait for it to finalize, then ask the API for a replay URL:
 
 ```bash
-TOKEN=$(curl -s http://127.0.0.1:8080/v1/oauth2/token -H 'Content-Type: application/json' \
-  -d '{"grant_type":"client_credentials","client_id":"quickstart-admin","client_secret":"quickstart-admin-dev-secret"}' | jq -r .access_token)
+TOKEN=$(curl -s -u quickstart-admin:quickstart-admin-dev-secret \
+  --data-urlencode grant_type=client_credentials \
+  http://127.0.0.1:8080/v1/oauth2/token | jq -r .access_token)
 until curl -s "http://127.0.0.1:8080/v1/recordings?sessionId=$SESSION" \
   -H "Authorization: Bearer $TOKEN" \
   | jq -e '.items[0].status == "finalized"' >/dev/null; do sleep 2; done

@@ -191,8 +191,9 @@ locked out.
   admin runs this and hands you the code):
 
   ```bash
-  TOKEN=$(curl -s http://127.0.0.1:8080/v1/oauth2/token -H 'Content-Type: application/json' \
-    -d '{"grant_type":"client_credentials","client_id":"quickstart-admin","client_secret":"quickstart-admin-dev-secret"}' | jq -r .access_token)
+  TOKEN=$(curl -s -u quickstart-admin:quickstart-admin-dev-secret \
+    --data-urlencode grant_type=client_credentials \
+    http://127.0.0.1:8080/v1/oauth2/token | jq -r .access_token)
   curl -s -X POST http://127.0.0.1:8080/v1/otp -H "Authorization: Bearer $TOKEN" \
     -H 'Content-Type: application/json' \
     -d '{"identity":"alice@example.com","allowedPrincipals":["deploy"],"ttlSeconds":300}' | jq '{otp, expiresAt}'
