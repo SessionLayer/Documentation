@@ -6,7 +6,7 @@ files and the test that keeps them honest. Start there.
 
 | File | What it is |
 | --- | --- |
-| `compose.yaml` | The whole stack: Postgres, MinIO (WORM), Control Plane, Gateway, one node, a stock-OpenSSH client, the one-shot seed |
+| `compose.yaml` | The whole stack: Postgres, SeaweedFS (WORM), Control Plane, Gateway, one node, a stock-OpenSSH client, the one-shot seed |
 | `cp.Dockerfile` | Control Plane image: downloads the signed release jar and its Sigstore bundle, verifies both with `cosign` against the expected release-workflow identity, then runs it on a digest-pinned JRE |
 | `gateway.Dockerfile` | Gateway image, built the same verify-then-run way from the signed release binary |
 | `seed/` | The one-shot provisioning of everything that has no API surface (CA anchors, Gateway enrollment token, admin service account, demo customer recording key) |
@@ -14,6 +14,7 @@ files and the test that keeps them honest. Start there.
 | `client/` | A stock OpenSSH client container, so the guide never touches your host SSH setup |
 | `tools/` | `decrypt_slrec.py`, an offline decryptor for sealed (`SLREC1`) recordings |
 | `pg-init/` | Postgres first-boot init (pgcrypto) |
+| `seaweedfs/` | `s3.json`, the SeaweedFS S3 identity file holding the dev-only access key the Control Plane uses |
 
 The two component images fetch their artifacts from GitHub Releases at build time, so building this
 stack needs egress to `github.com`. A verification failure fails the build; there is no fallback to

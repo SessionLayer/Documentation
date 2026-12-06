@@ -16,7 +16,7 @@ implied or optional-but-undocumented.
 | node `sshd` | `22` | SSH | The Gateway (agentless) or the local Agent (splice) | the node's own sshd config |
 | Dashboard | `8080` (container) | HTTP (terminate TLS in front) | Browsers, via an https-terminating proxy | the proxy/Service in front |
 | Postgres | `5432` | Postgres | Control Plane only | your database deployment |
-| Object store (S3/MinIO) | `9000` (dev MinIO; console `9001`) | HTTPS (S3 API) | Gateway uploads; browsers replay/export via signed URLs | `sessionlayer.recording.worm.endpoint` |
+| Object store (S3-compatible) | `8333` (dev SeaweedFS S3 API) | HTTPS (S3 API) | Gateway uploads; browsers replay/export via signed URLs | `sessionlayer.recording.worm.endpoint` |
 | NATS (optional, HA signals) | `4222` (client), `8222` (monitoring, dev) | NATS | Gateways, or their TLS sidecars | `ha.coordination.url` |
 | NATS TLS sidecar (production HA) | `127.0.0.1:4222` by convention | NATS (plaintext, loopback) | the co-located Gateway only | `ha.coordination.url`; the sidecar's own config |
 | OTel collector (optional) | `4317` (OTLP gRPC); Prometheus exporter `9464` | gRPC / HTTP | All three components export; Prometheus scrapes | `OTEL_EXPORTER_OTLP_ENDPOINT`; collector config |
@@ -41,9 +41,9 @@ implied or optional-but-undocumented.
 | Gateway | NATS | `4222` | Dial-back signaling in HA with the NATS backend (signals only) | `ha.coordination.backend` = `nats`, `ha.coordination.url` |
 | Gateway | its own NATS TLS sidecar | `127.0.0.1:4222` | The same signaling, when the broker requires TLS or auth: the bundled client speaks neither, so the sidecar is co-located and the plaintext hop stays on loopback | `ha.coordination.url` |
 | NATS TLS sidecar | NATS | `4222` | The authenticated, encrypted leg to the broker | the sidecar's own config |
-| Gateway | Object store | `9000`/`443` | Uploads the encrypted recording directly with a short-lived credential. Bytes never proxy through the Control Plane | presigned URL from the Control Plane |
+| Gateway | Object store | `8333`/`443` | Uploads the encrypted recording directly with a short-lived credential. Bytes never proxy through the Control Plane | presigned URL from the Control Plane |
 | Control Plane | Postgres | `5432` | The single source of truth | `spring.r2dbc.*` / `spring.flyway.*` |
-| Control Plane | Object store | `9000`/`443` | Presigns upload/replay/export URLs; retention | `sessionlayer.recording.worm.endpoint` |
+| Control Plane | Object store | `8333`/`443` | Presigns upload/replay/export URLs; retention | `sessionlayer.recording.worm.endpoint` |
 | Control Plane | Your IdP | `443` | OIDC issuer metadata, JWKS, token endpoint | `sessionlayer.oidc.issuer` |
 | Control Plane | Azure Key Vault | `443` | Signs with a CA adopted onto `azure_keyvault`: one public-key read at adoption, then one call per signature. Absent unless configured | `sessionlayer.ca.azure.vault-uri` |
 | Control Plane | AWS KMS | `443` | Signs with a CA adopted onto `aws_kms`: one `GetPublicKey` at adoption, then one `Sign` per signature. Absent unless configured | `sessionlayer.ca.aws.region`, `sessionlayer.ca.aws.endpoint-override` |

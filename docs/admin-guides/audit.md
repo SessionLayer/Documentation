@@ -172,7 +172,7 @@ log line. Point your log collector at it and you have off-box audit today.
 For a native connector (Splunk HEC, Kafka, syslog, …), a deployment provides
 its own `AuditForwarder` bean, which replaces the default. The same pattern
 applies to the storage seams: `AuditEventStore` (Postgres today) and
-`RecordingStore` (S3/MinIO today) are interfaces, each proven against a
+`RecordingStore` (S3-compatible today) are interfaces, each proven against a
 second implementation, so a deployment can substitute backends without
 touching call sites.
 

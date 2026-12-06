@@ -223,21 +223,22 @@ The user-facing OIDC login (Dashboard and SSH device flow). See
 
 ### WORM object store (`sessionlayer.recording.worm.*`)
 
-Defaults match the development MinIO; production overrides these to the real object store and
-injects credentials from the environment.
+Defaults are development placeholders; production overrides these to the real object store and
+injects credentials from the environment. The development SeaweedFS serves its S3 API on `8333`,
+not the default endpoint's `9000`, so the quickstart sets the endpoint explicitly.
 
-> **Warning:** the default `access-key`/`secret-key` are dev-only MinIO placeholders. In production
+> **Warning:** the default `access-key`/`secret-key` are dev-only placeholders. In production
 > leave `sessionlayer.recording.worm.access-key` blank to use the AWS default credential chain (IAM
 > role), and point `sessionlayer.recording.worm.endpoint` at an object-lock-enabled bucket.
 
 | Key | Type | Default | Effect |
 |---|---|---|---|
-| `sessionlayer.recording.worm.endpoint` | string (URL) | `http://localhost:9000` | S3 endpoint override (MinIO). |
-| `sessionlayer.recording.worm.region` | string | `us-east-1` | AWS region (MinIO ignores it; the SDK requires one). |
+| `sessionlayer.recording.worm.endpoint` | string (URL) | `http://localhost:9000` | S3 endpoint override, for any S3-compatible store that is not AWS S3. |
+| `sessionlayer.recording.worm.region` | string | `us-east-1` | AWS region (the SDK requires one even when the store ignores it). |
 | `sessionlayer.recording.worm.bucket` | string | `sessionlayer-recordings` | The WORM bucket encrypted recordings are written to (object lock on). |
 | `sessionlayer.recording.worm.access-key` | string | `sessionlayer` (dev) | Static access key. Blank ⇒ the AWS default credential provider chain. |
-| `sessionlayer.recording.worm.secret-key` | string | dev placeholder | Static secret key (dev/MinIO only). |
-| `sessionlayer.recording.worm.path-style-access` | boolean | `true` | Path-style addressing (required by MinIO; harmless for S3). |
+| `sessionlayer.recording.worm.secret-key` | string | dev placeholder | Static secret key (dev only). |
+| `sessionlayer.recording.worm.path-style-access` | boolean | `true` | Path-style addressing (used by the development SeaweedFS; harmless for S3). |
 | `sessionlayer.recording.worm.credential-ttl` | duration | `PT120S` | TTL of the presigned single-object upload credential: it need only cover the PUT, never the session. |
 
 ## REST security (`sessionlayer.rest-security.*`)

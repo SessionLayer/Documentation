@@ -15,7 +15,7 @@ dials whom, and which arrangement needs which flow.
 
 Everything on one host, one Gateway, one Control Plane, no coordination bus.
 The [Quickstart](../getting-started/quickstart.md) stack is exactly this
-shape: Postgres, a MinIO WORM store, the Control Plane, one Gateway, one
+shape: Postgres, a SeaweedFS WORM store, the Control Plane, one Gateway, one
 agentless node, and a container standing in for a workstation.
 
 ```mermaid
@@ -36,7 +36,7 @@ Gateway and the Control Plane initiate everything else themselves.
 
 The quickstart publishes three ports on `127.0.0.1` and nothing else: the
 Control Plane's REST API on `8080`, the Gateway's SSH front door on `2222`,
-and the object store on `9000` so a signed replay URL resolves from your
+and the object store on `8333` so a signed replay URL resolves from your
 browser. The Control Plane's gRPC plane stays inside the Compose network,
 where the Gateway is its only client. `ha.mode` is `single_instance`, so no
 presence heartbeat, no bus, and no peer relay run at all.

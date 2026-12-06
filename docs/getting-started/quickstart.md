@@ -8,7 +8,7 @@ the recording locally with a key the platform itself does not hold.
 Everything runs in Docker containers, including the SSH client, so nothing
 here touches your own SSH configuration. The stack is a real one: the actual
 Control Plane and Gateway installed from their signed release artifacts,
-Postgres, a write-once (WORM) object store (MinIO), one node running plain
+Postgres, a write-once (WORM) object store (SeaweedFS), one node running plain
 OpenSSH, and the platform's real REST API for every step.
 
 ## Prerequisites
@@ -49,7 +49,7 @@ docker compose up -d --wait
 > **Tip:** if the first `up -d --wait` fails with a transient Docker error,
 > run it again. Every service, including the seed, is safe to re-run.
 
-Compose builds and starts seven containers: `postgres`, `minio`,
+Compose builds and starts seven containers: `postgres`, `seaweedfs`,
 `controlplane`, `gateway`, one node (`web-01`), a `client` (your stand-in
 workstation), and a one-shot `seed`. The seed writes five things straight to
 the database so this walkthrough can start at the interesting part: the CA
@@ -75,7 +75,7 @@ Everything else you are about to do uses the product's REST API.
 > evaluation: the Control Plane's local CA runs with a dev-only KEK
 > (`SESSIONLAYER_CA_LOCAL_ALLOW_DEV_KEK=true` in `compose.yaml`), the
 > credentials are fixed dev placeholders, and the Gateway's recorder uploads
-> to the in-network plain-HTTP MinIO with `require_https: false` in its
+> to the in-network plain-HTTP SeaweedFS with `require_https: false` in its
 > rendered config. Everything binds to `127.0.0.1`. All three are wrong for
 > production: CA keys live in the database under a real key-encryption key, or
 > in Azure Key Vault or AWS KMS for the three SSH CAs (see
@@ -264,11 +264,11 @@ URL=$(curl -s -X POST "http://127.0.0.1:8080/v1/recordings/$REC/replay" \
 
 The URL is short-lived, signed for exactly one object, and points straight at
 the object store: recording bytes never pass through the Control Plane. It
-names the store's in-network address (`minio:9000`), so route that name to the
+names the store's in-network address (`seaweedfs:8333`), so route that name to the
 published local port while keeping the URL intact (the signature covers it):
 
 ```bash
-curl -sf --connect-to minio:9000:127.0.0.1:9000 "$URL" -o recording.slrec
+curl -sf --connect-to seaweedfs:8333:127.0.0.1:8333 "$URL" -o recording.slrec
 head -c 6 recording.slrec; echo
 ```
 
