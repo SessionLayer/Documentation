@@ -52,14 +52,16 @@ one that does not, the object is accepted and enforces nothing
 
 ## Backing services
 
+The full version matrix is in [Compatibility and support](../operations/compatibility.md).
+
 | Service | Version | Used for |
 |---|---|---|
 | PostgreSQL | 17 | the single source of truth: config, runtime state, audit |
-| S3-compatible object store with Object Lock | e.g. AWS S3, Ceph RGW or SeaweedFS | WORM recording storage |
+| S3-compatible object store with Object Lock | tested with SeaweedFS 4.56; AWS S3 and Ceph RGW speak the same API | WORM recording storage |
 | OIDC identity provider | any spec-compliant IdP | user login (auth-code + PKCE, device flow) |
 | Azure Key Vault (optional) | n/a | a production CA backend for the three SSH CAs; shipped and signer-complete |
 | AWS KMS (optional) | n/a | a production CA backend for the three SSH CAs; shipped and signer-complete |
-| HashiCorp Vault (optional) | 1.18+ with the SSH secrets engine | a production CA backend (`/ssh/sign`); an integration seam in this build, no shipped signer |
+| HashiCorp Vault or OpenBao (optional) | tested with Vault 2.2.2 and OpenBao 2.7.3, SSH secrets engine | the `vault` CA backend, which signs through the engine's `/ssh/sign` |
 | NATS (HA mode only) | 2.10 | coordination signaling, never session bytes |
 
 Single-instance mode needs Postgres and an S3-compatible object-lock store,

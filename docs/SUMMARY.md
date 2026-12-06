@@ -48,6 +48,7 @@
   - [Monitoring](operations/monitoring.md)
   - [Gateway runbook](operations/gateway-runbook.md)
   - [Agent runbook](operations/agent-runbook.md)
+  - [Compatibility and support](operations/compatibility.md)
   - [Upgrades](operations/upgrades.md)
   - [Disaster recovery](operations/disaster-recovery.md)
   - [Troubleshooting](operations/troubleshooting.md)
