@@ -119,6 +119,9 @@ unit and the Kubernetes manifest all pass. A minimal enrolling Gateway:
     "agent": {
       "listen_addr": "0.0.0.0:9444",
       "advertise_url": "wss://gw.example.com:9444"
+    },
+    "recorder": {
+      "upload_ca_pem_path": "/etc/sessionlayer/worm-ca.pem"
     }
   }
 }
@@ -129,6 +132,11 @@ real token, from your secrets manager or a templated config, right before
 first start. It is a secret and the Gateway itself has no environment-variable
 override for it. `server_name` empty means the host part of
 `cp_mtls_endpoint` is used for server-certificate verification.
+
+`ssh.recorder.upload_ca_pem_path` names the CA certificate your recording
+object store's HTTPS certificate chains to. Recordings upload over HTTPS only
+and the Gateway trusts no built-in root store, so it refuses to start without
+this file.
 
 `ssh.agent.listen_addr` is the agent transport, and it is off unless you set
 it. That is the port Agents dial and the port peer Gateways use for the byte
@@ -229,17 +237,21 @@ nothing.
 
 `deploy/helm/sessionlayer-gateway` renders `gateway.json` into a Secret rather
 than a ConfigMap, because that file carries the enrollment token. Land the
-Control Plane's CA certificate as a ConfigMap first, then install.
+Control Plane's CA certificate and your object store's CA certificate as
+ConfigMaps first, then install.
 `$ENROLLMENT_TOKEN` is the token step 2 returned once, and `$DIGEST` the digest
 you verified above:
 
 ```bash
 kubectl -n sessionlayer create configmap sessionlayer-bootstrap-ca \
   --from-file=ca.pem=cp-mtls-ca.pem
+kubectl -n sessionlayer create configmap sessionlayer-worm-ca \
+  --from-file=ca.pem=worm-ca.pem
 
 helm install gw deploy/helm/sessionlayer-gateway \
   --namespace sessionlayer \
   --set trustAnchor.existingConfigMap=sessionlayer-bootstrap-ca \
+  --set ssh.recorder.uploadCa.existingConfigMap=sessionlayer-worm-ca \
   --set bootstrap.gatewayName=gw-1 \
   --set bootstrap.enrollmentToken="$ENROLLMENT_TOKEN" \
   --set 'ssh.sourceIpAllowlist={10.0.0.0/8}' \
@@ -251,7 +263,9 @@ entirely, put the whole `gateway.json` in a Secret you create yourself and set
 `config.existingSecret` to its name. The chart then renders no configuration of
 its own, and `ssh.listenPort`, `ssh.agent.listenPort` and `ha.drain.readyzPort`
 become yours to keep in step with what the file says, since the chart cannot
-read it.
+read it. With `ssh.recorder.uploadCa` set, the chart projects the CA to
+`/etc/sessionlayer/recorder-upload-ca.pem`, so point the file's
+`ssh.recorder.upload_ca_pem_path` there.
 
 The chart refuses to render rather than installing something unsafe:
 
@@ -259,6 +273,7 @@ The chart refuses to render rather than installing something unsafe:
 |---|---|
 | `ssh.sourceIpAllowlist` empty | The Gateway's own default is allow-all with a warning. The check runs after `config.overrides` merges, so it cannot be stepped around by accident. |
 | `bootstrap.enabled` with no token, name or trust anchor | A Gateway with neither an identity nor a complete bootstrap block can never obtain one, and never says why. |
+| no `ssh.recorder.uploadCa.existingConfigMap` while `ssh.recorder.require_https` is on | The Gateway trusts no built-in root store for the recording upload, so it would refuse to start. Turning `require_https` off in `config.overrides`, for a plain-HTTP development store, lifts it. |
 | `terminationGracePeriodSeconds` at or below the drain budget | The kubelet would SIGKILL mid-drain and live sessions would lose their finalized recordings. |
 | `replicaCount` above 1 | One release deploys one Gateway. Every pod reads the same configuration, so they enroll with the same single-use token and all but the first crash-loop on `UNAUTHENTICATED`. With `persistence.enabled` they would instead share one data directory, and one identity used twice reads to the Control Plane as a clone, which auto-locks it. |
 | `podDisruptionBudget.minAvailable` not below `replicaCount` | Such a budget refuses every voluntary eviction and hangs a node drain. |
