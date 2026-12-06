@@ -10,88 +10,106 @@ Durations accept ISO-8601 (`PT10M`, `P90D`) or the simple form (`10m`, `90d`). D
 migration settings (`spring.r2dbc.*`, `spring.flyway.*`) are standard Spring Boot and covered in
 [Install the Control Plane](../installation/control-plane.md).
 
+## Compatibility classes
+
+The Class column says what 1.0 promises for each key:
+
+| Class | Promise |
+|---|---|
+| FROZEN | The name, type and default stay compatible until 2.0. A key is removed only after a deprecation cycle. |
+| EXPERIMENTAL | Ships, but can change or go in any minor release. |
+| INTERNAL | A test or job switch, or a development escape hatch. Not part of the public surface: it can change or go in any release. |
+| DEPRECATED | Still accepted, so existing configuration keeps working, and removed in 2.0. |
+
+Of Spring Boot's own settings, 1.0 promises only the ones its install artifacts set:
+`spring.r2dbc.url`, `spring.r2dbc.username`, `spring.r2dbc.password`, `spring.flyway.url`,
+`spring.flyway.user`, `spring.flyway.password` and `spring.flyway.placeholders.cpRuntimePassword`
+are FROZEN. Every other `spring.*`, `management.*` or `server.*` setting, `JAVA_TOOL_OPTIONS`, and
+any `OTEL_*` variable a library reads is honoured but not promised: those names and their behaviour
+belong to Spring Boot, the JVM and OpenTelemetry.
+
 ## Gateway/Agent mTLS plane (`sessionlayer.mtls.*`)
 
 The mutually-authenticated TLS 1.3 gRPC plane the Gateways and Agents talk to.
 
-| Key | Type | Default | Effect |
-|---|---|---|---|
-| `sessionlayer.mtls.identity-cert-ttl` | duration | `PT24H` | TTL of the renewable Gateway mTLS identity certificate. Renew-ahead is the Gateway's loop; the Control Plane only issues. |
-| `sessionlayer.mtls.enrollment-token-ttl` | duration | `PT10M` | TTL of the single-use Gateway enrollment token, when `POST /v1/gateway-enrollment-tokens` omits `ttlSeconds`. |
-| `sessionlayer.mtls.enrollment-token-max-ttl` | duration | `PT1H` | Ceiling on an operator-supplied `ttlSeconds`. A longer request is clamped to this, not rejected. |
-| `sessionlayer.mtls.session-signing-token-ttl` | duration | `PT120S` | TTL of the single-use session-signing token minted on allow. |
-| `sessionlayer.mtls.host-cert-ttl` | duration | `PT1H` | TTL of the Gateway's outer SSH host certificate (ProxyJump mode); the Gateway re-fetches before expiry. |
-| `sessionlayer.mtls.cert-backdate` | duration | `PT2M` | Backdates issued certificates' not-before for clock skew. |
-| `sessionlayer.mtls.rpc-timeout` | duration | `PT15S` | Server-side deadline on every mTLS RPC handler: a hung database surfaces as `DEADLINE_EXCEEDED`, not a hung call. |
+| Key | Type | Default | Class | Effect |
+|---|---|---|---|---|
+| `sessionlayer.mtls.identity-cert-ttl` | duration | `PT24H` | FROZEN | TTL of the renewable Gateway mTLS identity certificate. Renew-ahead is the Gateway's loop; the Control Plane only issues. |
+| `sessionlayer.mtls.enrollment-token-ttl` | duration | `PT10M` | FROZEN | TTL of the single-use Gateway enrollment token, when `POST /v1/gateway-enrollment-tokens` omits `ttlSeconds`. |
+| `sessionlayer.mtls.enrollment-token-max-ttl` | duration | `PT1H` | FROZEN | Ceiling on an operator-supplied `ttlSeconds`. A longer request is clamped to this, not rejected. |
+| `sessionlayer.mtls.session-signing-token-ttl` | duration | `PT120S` | FROZEN | TTL of the single-use session-signing token minted on allow. |
+| `sessionlayer.mtls.host-cert-ttl` | duration | `PT1H` | FROZEN | TTL of the Gateway's outer SSH host certificate (ProxyJump mode); the Gateway re-fetches before expiry. |
+| `sessionlayer.mtls.cert-backdate` | duration | `PT2M` | FROZEN | Backdates issued certificates' not-before for clock skew. |
+| `sessionlayer.mtls.rpc-timeout` | duration | `PT15S` | FROZEN | Server-side deadline on every mTLS RPC handler: a hung database surfaces as `DEADLINE_EXCEEDED`, not a hung call. |
 
 ### gRPC server binding (`sessionlayer.mtls.server.*`)
 
-| Key | Type | Default | Effect |
-|---|---|---|---|
-| `sessionlayer.mtls.server.enabled` | boolean | `true` | Whether to start the mTLS gRPC server. |
-| `sessionlayer.mtls.server.port` | int | `9443` | The gRPC listen port (`0` = ephemeral, used by tests). The image `EXPOSE`s it, and the Gateway's `cp_mtls_endpoint` and the Agent's `--cp-endpoint` default to it. |
-| `sessionlayer.mtls.server.bind-address` | string | `0.0.0.0` | The bind address. The channel is authenticated, so peer identity, not the bind address, is the security boundary. |
-| `sessionlayer.mtls.server.hostnames` | list | `localhost,controlplane` | SANs stamped into the Control Plane's gRPC server certificate; Gateways and Agents verify against these. |
-| `sessionlayer.mtls.server.max-inbound-message-size` | int (bytes) | `4194304` (4 MiB) | Max inbound message size. The largest message on the plane is a Gateway's `FinalizeRecording`, which carries the session's file-transfer and tunnel audit lists. The Gateway bounds those lists (1.5 MiB together at most), so the default leaves headroom; do not set it below 2 MiB. |
-| `sessionlayer.mtls.server.max-inbound-metadata-size` | int (bytes) | `16384` | Max inbound header/metadata size. |
-| `sessionlayer.mtls.server.max-concurrent-calls-per-connection` | int | `128` | Cap on in-flight calls per connection. |
-| `sessionlayer.mtls.server.handler-threads` | int | max(4, 2 × cores) | Bounded handler-executor thread count. |
-| `sessionlayer.mtls.server.permit-keep-alive-time` | duration | `PT30S` | Rejects client keepalive pings faster than this (ping-flood guard). |
-| `sessionlayer.mtls.server.max-connection-age` | duration | `PT30M` | Recycles a connection after this age. |
-| `sessionlayer.mtls.server.max-connection-age-grace` | duration | `PT30S` | Grace for in-flight RPCs when a connection ages out. |
-| `sessionlayer.mtls.server.max-connection-idle` | duration | `PT5M` | Closes a connection idle this long. |
-| `sessionlayer.mtls.server.drain-timeout` | duration | `PT10S` | Drain deadline on shutdown before a forced close. |
+| Key | Type | Default | Class | Effect |
+|---|---|---|---|---|
+| `sessionlayer.mtls.server.enabled` | boolean | `true` | INTERNAL | Whether to start the mTLS gRPC server. |
+| `sessionlayer.mtls.server.port` | int | `9443` | FROZEN | The gRPC listen port (`0` = ephemeral, used by tests). The image `EXPOSE`s it, and the Gateway's `cp_mtls_endpoint` and the Agent's `--cp-endpoint` default to it. |
+| `sessionlayer.mtls.server.bind-address` | string | `0.0.0.0` | FROZEN | The bind address. The channel is authenticated, so peer identity, not the bind address, is the security boundary. |
+| `sessionlayer.mtls.server.hostnames` | list | `localhost,controlplane` | FROZEN | SANs stamped into the Control Plane's gRPC server certificate; Gateways and Agents verify against these. |
+| `sessionlayer.mtls.server.max-inbound-message-size` | int (bytes) | `4194304` (4 MiB) | FROZEN | Max inbound message size. The largest message on the plane is a Gateway's `FinalizeRecording`, which carries the session's file-transfer and tunnel audit lists. The Gateway bounds those lists (1.5 MiB together at most), so the default leaves headroom; do not set it below 2 MiB. |
+| `sessionlayer.mtls.server.max-inbound-metadata-size` | int (bytes) | `16384` | FROZEN | Max inbound header/metadata size. |
+| `sessionlayer.mtls.server.max-concurrent-calls-per-connection` | int | `128` | FROZEN | Cap on in-flight calls per connection. |
+| `sessionlayer.mtls.server.handler-threads` | int | max(4, 2 × cores) | FROZEN | Bounded handler-executor thread count. |
+| `sessionlayer.mtls.server.permit-keep-alive-time` | duration | `PT30S` | FROZEN | Rejects client keepalive pings faster than this (ping-flood guard). |
+| `sessionlayer.mtls.server.max-connection-age` | duration | `PT30M` | FROZEN | Recycles a connection after this age. |
+| `sessionlayer.mtls.server.max-connection-age-grace` | duration | `PT30S` | FROZEN | Grace for in-flight RPCs when a connection ages out. |
+| `sessionlayer.mtls.server.max-connection-idle` | duration | `PT5M` | FROZEN | Closes a connection idle this long. |
+| `sessionlayer.mtls.server.drain-timeout` | duration | `PT10S` | FROZEN | Drain deadline on shutdown before a forced close. |
 
 ## Agent join (`sessionlayer.agent-join.*`)
 
 The Agent enrollment and renewable-identity plane. See [Install the Agent](../installation/agent.md)
 for the join methods themselves.
 
-| Key | Type | Default | Effect |
-|---|---|---|---|
-| `sessionlayer.agent-join.identity-cert-ttl` | duration | `PT24H` | TTL of the renewable Agent mTLS identity certificate. |
-| `sessionlayer.agent-join.cert-backdate` | duration | `PT2M` | Not-before backdating for clock skew. |
-| `sessionlayer.agent-join.join-token-ttl` | duration | `PT10M` | Default single-use join-token TTL. |
-| `sessionlayer.agent-join.join-token-max-ttl` | duration | `PT1H` | Ceiling a per-request join-token TTL override is clamped to. |
-| `sessionlayer.agent-join.renewal-receipt-ttl` | duration | `PT5M` | How long a completed `RenewAgentIdentity` result stays replayable to the *same* CSR key. If an Agent's renewal succeeds but its response is lost, the retry presents a now-stale generation; without this window the Control Plane cannot tell that from a cloned credential and locks the identity with no auto-clear. Only needs to outlive an RPC deadline plus one backoff. Keep it short: a longer window widens how long a stolen credential could replay a renewal. A retry with a *different* CSR key is still treated as a clone, whatever this is set to. |
+| Key | Type | Default | Class | Effect |
+|---|---|---|---|---|
+| `sessionlayer.agent-join.identity-cert-ttl` | duration | `PT24H` | FROZEN | TTL of the renewable Agent mTLS identity certificate. |
+| `sessionlayer.agent-join.cert-backdate` | duration | `PT2M` | FROZEN | Not-before backdating for clock skew. |
+| `sessionlayer.agent-join.join-token-ttl` | duration | `PT10M` | FROZEN | Default single-use join-token TTL. |
+| `sessionlayer.agent-join.join-token-max-ttl` | duration | `PT1H` | FROZEN | Ceiling a per-request join-token TTL override is clamped to. |
+| `sessionlayer.agent-join.renewal-receipt-ttl` | duration | `PT5M` | FROZEN | How long a completed `RenewAgentIdentity` result stays replayable to the *same* CSR key. If an Agent's renewal succeeds but its response is lost, the retry presents a now-stale generation; without this window the Control Plane cannot tell that from a cloned credential and locks the identity with no auto-clear. Only needs to outlive an RPC deadline plus one backoff. Keep it short: a longer window widens how long a stolen credential could replay a renewal. A retry with a *different* CSR key is still treated as a clone, whatever this is set to. |
 
 ### OIDC join verification (`sessionlayer.agent-join.oidc.*`)
 
 Verifies a workload OIDC token (Kubernetes ServiceAccount, CI runner, cloud workload identity) with
 a positive algorithm allow-list (no shared secret).
 
-| Key | Type | Default | Effect |
-|---|---|---|---|
-| `sessionlayer.agent-join.oidc.enabled` | boolean | `false` | Whether the OIDC join method is accepted. |
-| `sessionlayer.agent-join.oidc.issuer` | string | none | The workload issuer URL the token's `iss` must equal. |
-| `sessionlayer.agent-join.oidc.jwks-uri` | string | none | The issuer's JWKS URI (public signing keys). |
-| `sessionlayer.agent-join.oidc.audience` | string | none | The audience the token's `aud` must contain. |
-| `sessionlayer.agent-join.oidc.allowed-algs` | list | `RS256,ES256` | Positive JWS algorithm allow-list (`alg:none` and anything unlisted is rejected). |
-| `sessionlayer.agent-join.oidc.clock-skew` | duration | `PT60S` | Tolerance for `exp`/`iat`/`nbf`. |
-| `sessionlayer.agent-join.oidc.node-claim` | string | `sub` | The verified claim whose value must equal the requested node name. |
+| Key | Type | Default | Class | Effect |
+|---|---|---|---|---|
+| `sessionlayer.agent-join.oidc.enabled` | boolean | `false` | FROZEN | Whether the OIDC join method is accepted. |
+| `sessionlayer.agent-join.oidc.issuer` | string | none | FROZEN | The workload issuer URL the token's `iss` must equal. |
+| `sessionlayer.agent-join.oidc.jwks-uri` | string | none | FROZEN | The issuer's JWKS URI (public signing keys). |
+| `sessionlayer.agent-join.oidc.audience` | string | none | FROZEN | The audience the token's `aud` must contain. |
+| `sessionlayer.agent-join.oidc.allowed-algs` | list | `RS256,ES256` | FROZEN | Positive JWS algorithm allow-list (`alg:none` and anything unlisted is rejected). |
+| `sessionlayer.agent-join.oidc.clock-skew` | duration | `PT60S` | FROZEN | Tolerance for `exp`/`iat`/`nbf`. |
+| `sessionlayer.agent-join.oidc.node-claim` | string | `sub` | FROZEN | The verified claim whose value must equal the requested node name. |
 
 ### mTLS join verification (`sessionlayer.agent-join.mtls.*`)
 
-| Key | Type | Default | Effect |
-|---|---|---|---|
-| `sessionlayer.agent-join.mtls.enabled` | boolean | `false` | Whether the operator-mTLS join method is accepted. |
-| `sessionlayer.agent-join.mtls.operator-ca-pem` | string (PEM) | none | The operator CA trust anchor(s) an operator certificate must chain to. |
+| Key | Type | Default | Class | Effect |
+|---|---|---|---|---|
+| `sessionlayer.agent-join.mtls.enabled` | boolean | `false` | FROZEN | Whether the operator-mTLS join method is accepted. |
+| `sessionlayer.agent-join.mtls.operator-ca-pem` | string (PEM) | none | FROZEN | The operator CA trust anchor(s) an operator certificate must chain to. |
 
 ## Authentication surface (`sessionlayer.auth.*`)
 
-| Key | Type | Default | Effect |
-|---|---|---|---|
-| `sessionlayer.auth.otp-entropy-bytes` | int | `16` | OTP entropy in bytes (16 = 128 bits). |
-| `sessionlayer.auth.otp-verify.max` | int | `5` | Fixed-window rate limit on OTP verification: attempts per window. |
-| `sessionlayer.auth.otp-verify.window` | duration | `PT1M` | The OTP-verify rate-limit window. |
-| `sessionlayer.auth.token-endpoint.max` | int | `30` | Rate limit on the machine token endpoint, per client address: requests per window. Back-channel logout uses the same limits in a bucket of its own. |
-| `sessionlayer.auth.token-endpoint.window` | duration | `PT1M` | The token-endpoint rate-limit window. |
-| `sessionlayer.auth.code-entry.max` | int | `10` | Rate limit on user codes entered on the device-flow verification page, per client address: attempts per window. |
-| `sessionlayer.auth.code-entry.window` | duration | `PT1M` | The code-entry rate-limit window. |
-| `sessionlayer.auth.device-poll.max` | int | `60` | Rate limit on device-flow polling: polls per window. |
-| `sessionlayer.auth.device-poll.window` | duration | `PT1M` | The device-poll rate-limit window. |
-| `sessionlayer.auth.maintenance.enabled` | boolean | `true` | Runs the scheduled cleanup of expired auth artifacts. |
-| `sessionlayer.auth.maintenance.cron` | cron | `0 7 * * * *` | Schedule of the auth maintenance sweep (Spring 6-field cron). |
+| Key | Type | Default | Class | Effect |
+|---|---|---|---|---|
+| `sessionlayer.auth.otp-entropy-bytes` | int | `16` | FROZEN | OTP entropy in bytes (16 = 128 bits). |
+| `sessionlayer.auth.otp-verify.max` | int | `5` | FROZEN | Fixed-window rate limit on OTP verification: attempts per window. |
+| `sessionlayer.auth.otp-verify.window` | duration | `PT1M` | FROZEN | The OTP-verify rate-limit window. |
+| `sessionlayer.auth.token-endpoint.max` | int | `30` | FROZEN | Rate limit on the machine token endpoint, per client address: requests per window. Back-channel logout uses the same limits in a bucket of its own. |
+| `sessionlayer.auth.token-endpoint.window` | duration | `PT1M` | FROZEN | The token-endpoint rate-limit window. |
+| `sessionlayer.auth.code-entry.max` | int | `10` | FROZEN | Rate limit on user codes entered on the device-flow verification page, per client address: attempts per window. |
+| `sessionlayer.auth.code-entry.window` | duration | `PT1M` | FROZEN | The code-entry rate-limit window. |
+| `sessionlayer.auth.device-poll.max` | int | `60` | FROZEN | Rate limit on device-flow polling: polls per window. |
+| `sessionlayer.auth.device-poll.window` | duration | `PT1M` | FROZEN | The device-poll rate-limit window. |
+| `sessionlayer.auth.maintenance.enabled` | boolean | `true` | INTERNAL | Runs the scheduled cleanup of expired auth artifacts. |
+| `sessionlayer.auth.maintenance.cron` | cron | `0 7 * * * *` | FROZEN | Schedule of the auth maintenance sweep (Spring 6-field cron). |
 
 Every rate limit keyed by client address counts an IPv4 client per address and an IPv6 client per
 `/64`. The client address is the one `sessionlayer.web.trusted-proxies` resolves (see
@@ -99,11 +117,11 @@ Every rate limit keyed by client address counts an IPv4 client per address and a
 
 ## Authorization (`sessionlayer.authz.*`)
 
-| Key | Type | Default | Effect |
-|---|---|---|---|
-| `sessionlayer.authz.decision-ttl` | duration | `PT45S` | How long a Gateway may serve per-channel checks from a cached decision context before re-authorizing. The Gateway additionally enforces its own ceiling. |
-| `sessionlayer.authz.max-grant-ttl` | duration | `PT1H` | Cluster ceiling on a grant's expiry, and it **always applies**. It is one term of a longer `min` - see [Session limits](../admin-guides/session-limits.md) for the whole formula; restating part of it here is how the eight-hour default came to be documented as achievable when this ceiling silently caps it at one. |
-| `sessionlayer.authz.context-signer-cert-ttl` | duration | `PT24H` | Validity of the decision-context signer leaf, re-minted from the internal mTLS CA at startup. Gateways pin the CA, not the leaf. |
+| Key | Type | Default | Class | Effect |
+|---|---|---|---|---|
+| `sessionlayer.authz.decision-ttl` | duration | `PT45S` | FROZEN | How long a Gateway may serve per-channel checks from a cached decision context before re-authorizing. The Gateway additionally enforces its own ceiling. |
+| `sessionlayer.authz.max-grant-ttl` | duration | `PT1H` | FROZEN | Cluster ceiling on a grant's expiry, and it **always applies**. It is one term of a longer `min` - see [Session limits](../admin-guides/session-limits.md) for the whole formula; restating part of it here is how the eight-hour default came to be documented as achievable when this ceiling silently caps it at one. |
+| `sessionlayer.authz.context-signer-cert-ttl` | duration | `PT24H` | FROZEN | Validity of the decision-context signer leaf, re-minted from the internal mTLS CA at startup. Gateways pin the CA, not the leaf. |
 
 ## IdP group membership (`sessionlayer.groups.*`)
 
@@ -111,11 +129,11 @@ How data-plane rules, locks and session-limit policies read an identity's IdP
 groups. [RBAC](../admin-guides/rbac.md#where-an-identitys-groups-come-from)
 explains the snapshot these keys govern.
 
-| Key | Type | Default | Effect |
-|---|---|---|---|
-| `sessionlayer.groups.snapshot-ttl` | duration | `PT12H` | How long a group assertion stays fresh, measured from the token's `iat`. A group allow matches only a fresh snapshot. Minimum `PT1M`; a smaller value refuses startup. |
-| `sessionlayer.groups.stale-policy` | `deny` \| `last-known` | `deny` | What stale or missing membership means for group-targeted deny rules, locks and session limits. `deny`: they apply. `last-known`: only the last asserted groups count, so an identity that never signed in escapes them. Group allows never match unknown membership under either value. |
-| `sessionlayer.groups.max-lock-expansion` | int | `10000` | The most live identities the CP names in one group lock on one Gateway's lock feed; only that Gateway's sessions count. Past it that Gateway receives the lock for all its sessions (`all`). Must be at least 1. |
+| Key | Type | Default | Class | Effect |
+|---|---|---|---|---|
+| `sessionlayer.groups.snapshot-ttl` | duration | `PT12H` | FROZEN | How long a group assertion stays fresh, measured from the token's `iat`. A group allow matches only a fresh snapshot. Minimum `PT1M`; a smaller value refuses startup. |
+| `sessionlayer.groups.stale-policy` | `deny` \| `last-known` | `deny` | FROZEN | What stale or missing membership means for group-targeted deny rules, locks and session limits. `deny`: they apply. `last-known`: only the last asserted groups count, so an identity that never signed in escapes them. Group allows never match unknown membership under either value. |
+| `sessionlayer.groups.max-lock-expansion` | int | `10000` | FROZEN | The most live identities the CP names in one group lock on one Gateway's lock feed; only that Gateway's sessions count. Past it that Gateway receives the lock for all its sessions (`all`). Must be at least 1. |
 
 ## Lock feed (`sessionlayer.locks.*`)
 
@@ -123,14 +141,14 @@ A replica pushes the lock changes made through it to the Gateways streaming from
 through another replica reaches them in the full snapshot every stream is re-sent from the database
 each `resync-interval`.
 
-| Key | Type | Default | Effect |
-|---|---|---|---|
-| `sessionlayer.locks.heartbeat-interval` | duration | `PT10S` | Liveness beat on the lock-push stream. A Gateway that misses beats marks the feed unhealthy and forces per-channel re-validation. |
-| `sessionlayer.locks.stream-buffer-capacity` | int | `512` | Per-connection bounded buffer of pending lock events. On overflow the stream fails so the Gateway reconnects and resyncs, never a silently dropped deny. |
-| `sessionlayer.locks.resync-interval` | duration | `PT10S` | How often every open lock stream is re-sent a full snapshot read from the database. Bounds how long a lock created or released on one replica takes to reach Gateways streaming from another. Must be positive. |
-| `sessionlayer.locks.expired-retention` | duration | `PT60S` | How long an expired lock stays in snapshots and in the table, so a lock that expires between two resyncs still tears its sessions down everywhere. Must be at least twice `resync-interval`, or startup fails. |
-| `sessionlayer.locks.prune.enabled` | boolean | `true` | Runs the scheduled delete of locks expired for longer than `expired-retention`. |
-| `sessionlayer.locks.prune.interval` | duration | `PT5M` | Cadence of the expired-lock prune. |
+| Key | Type | Default | Class | Effect |
+|---|---|---|---|---|
+| `sessionlayer.locks.heartbeat-interval` | duration | `PT10S` | FROZEN | Liveness beat on the lock-push stream. A Gateway that misses beats marks the feed unhealthy and forces per-channel re-validation. |
+| `sessionlayer.locks.stream-buffer-capacity` | int | `512` | FROZEN | Per-connection bounded buffer of pending lock events. On overflow the stream fails so the Gateway reconnects and resyncs, never a silently dropped deny. |
+| `sessionlayer.locks.resync-interval` | duration | `PT10S` | FROZEN | How often every open lock stream is re-sent a full snapshot read from the database. Bounds how long a lock created or released on one replica takes to reach Gateways streaming from another. Must be positive. |
+| `sessionlayer.locks.expired-retention` | duration | `PT60S` | FROZEN | How long an expired lock stays in snapshots and in the table, so a lock that expires between two resyncs still tears its sessions down everywhere. Must be at least twice `resync-interval`, or startup fails. |
+| `sessionlayer.locks.prune.enabled` | boolean | `true` | INTERNAL | Runs the scheduled delete of locks expired for longer than `expired-retention`. |
+| `sessionlayer.locks.prune.interval` | duration | `PT5M` | FROZEN | Cadence of the expired-lock prune. |
 
 ## Session limits (`sessionlayer.session-limits.*`)
 
@@ -143,96 +161,96 @@ of these keys pins that default instead: it is reconciled on every boot, the API
 it, and it must be at least 1. For a fleet used only by people, 3 concurrent sessions is the hardened
 value.
 
-| Key | Type | Default | Effect |
-|---|---|---|---|
-| `sessionlayer.session-limits.default-max-concurrent` | int | unset (stored default `10`) | Pins the cluster-default concurrent-session cap per identity. Break-glass is exempt. |
-| `sessionlayer.session-limits.default-max-session-seconds` | int | unset (stored default `28800`, 8 h) | Pins the cluster-default max session duration. It is a hard deadline from the moment the Control Plane first allows a session, signed into the decision context and enforced by the Gateway in every mid-session expiry mode. Re-authorization never moves it, and the grant expiry is never later than it. [Session limits](../admin-guides/session-limits.md#what-bounds-a-sessions-duration) explains how it relates to the grant expiry. |
-| `sessionlayer.session-limits.default-idle-timeout-seconds` | int | unset (stored default `900`) | Pins the cluster-default idle timeout, signed into the decision context; the Gateway applies it tighten-only against its own idle bound. |
-| `sessionlayer.session-limits.lease-extension` | duration | `PT15M` (floor `PT60S`) | Server-authoritative window a lease extension re-stamps a live session's lease to. Below-floor values are clamped with a warning. |
-| `sessionlayer.session-limits.reaper.enabled` | boolean | `true` | Runs the leaked-lease sweep. |
-| `sessionlayer.session-limits.reaper.interval` | duration | `PT1H` | Cadence of the leaked-lease sweep. |
-| `sessionlayer.session-limits.reaper.grace` | duration | = lease-extension | How far past a lease's expiry the sweep waits before releasing it. Floored to the lease-extension window so a Gateway's self-heal always outruns the reaper. |
-| `sessionlayer.session-limits.gauge-refresh` | duration | `PT1M` | Refresh cadence of the fleet-wide live-lease gauge (see [Metrics](metrics.md)). |
+| Key | Type | Default | Class | Effect |
+|---|---|---|---|---|
+| `sessionlayer.session-limits.default-max-concurrent` | int | unset (stored default `10`) | FROZEN | Pins the cluster-default concurrent-session cap per identity. Break-glass is exempt. |
+| `sessionlayer.session-limits.default-max-session-seconds` | int | unset (stored default `28800`, 8 h) | FROZEN | Pins the cluster-default max session duration. It is a hard deadline from the moment the Control Plane first allows a session, signed into the decision context and enforced by the Gateway in every mid-session expiry mode. Re-authorization never moves it, and the grant expiry is never later than it. [Session limits](../admin-guides/session-limits.md#what-bounds-a-sessions-duration) explains how it relates to the grant expiry. |
+| `sessionlayer.session-limits.default-idle-timeout-seconds` | int | unset (stored default `900`) | FROZEN | Pins the cluster-default idle timeout, signed into the decision context; the Gateway applies it tighten-only against its own idle bound. |
+| `sessionlayer.session-limits.lease-extension` | duration | `PT15M` (floor `PT60S`) | FROZEN | Server-authoritative window a lease extension re-stamps a live session's lease to. Below-floor values are clamped with a warning. |
+| `sessionlayer.session-limits.reaper.enabled` | boolean | `true` | INTERNAL | Runs the leaked-lease sweep. |
+| `sessionlayer.session-limits.reaper.interval` | duration | `PT1H` | FROZEN | Cadence of the leaked-lease sweep. |
+| `sessionlayer.session-limits.reaper.grace` | duration | = lease-extension | FROZEN | How far past a lease's expiry the sweep waits before releasing it. Floored to the lease-extension window so a Gateway's self-heal always outruns the reaper. |
+| `sessionlayer.session-limits.gauge-refresh` | duration | `PT1M` | FROZEN | Refresh cadence of the fleet-wide live-lease gauge (see [Metrics](metrics.md)). |
 
 ## First-admin bootstrap (`sessionlayer.bootstrap.*`)
 
-| Key | Type | Default | Effect |
-|---|---|---|---|
-| `sessionlayer.bootstrap.enabled` | boolean | `true` | Runs first-admin bootstrap at startup. Self-disables once a platform admin exists. |
-| `sessionlayer.bootstrap.admin-subject` | string | none | An OIDC subject to provision as the initial platform admin. Unset ⇒ a printed-once bootstrap credential is generated instead. |
-| `sessionlayer.bootstrap.admin-subject-kind` | string | `user` | The subject kind for the admin subject: `user` or `group`. |
+| Key | Type | Default | Class | Effect |
+|---|---|---|---|---|
+| `sessionlayer.bootstrap.enabled` | boolean | `true` | INTERNAL | Runs first-admin bootstrap at startup. Self-disables once a platform admin exists. |
+| `sessionlayer.bootstrap.admin-subject` | string | none | FROZEN | An OIDC subject to provision as the initial platform admin. Unset ⇒ a printed-once bootstrap credential is generated instead. |
+| `sessionlayer.bootstrap.admin-subject-kind` | string | `user` | FROZEN | The subject kind for the admin subject: `user` or `group`. |
 
 ## Break-glass (`sessionlayer.breakglass.*`)
 
-| Key | Type | Default | Effect |
-|---|---|---|---|
-| `sessionlayer.breakglass.grant-ttl` | duration | `PT1H` | Break-glass grant TTL (emergency access is short by design). |
-| `sessionlayer.breakglass.token-ttl` | duration | `PT2M` | Validity of the single-use break-glass token between credential resolution and the authorization call. |
-| `sessionlayer.breakglass.offline-code-count` | int | `10` | Default batch size for offline-code issuance. |
-| `sessionlayer.breakglass.offline-code-ttl` | duration | `P90D` | Default offline-code lifetime. |
-| `sessionlayer.breakglass.offline-code-entropy-bytes` | int | `16` | Offline-code entropy in bytes (16 = 128 bits). |
-| `sessionlayer.breakglass.review-sla` | duration | `PT72H` | Advisory deadline for the mandatory post-hoc activation review. An unreviewed activation stays a standing signal. It never auto-clears. |
+| Key | Type | Default | Class | Effect |
+|---|---|---|---|---|
+| `sessionlayer.breakglass.grant-ttl` | duration | `PT1H` | FROZEN | Break-glass grant TTL (emergency access is short by design). |
+| `sessionlayer.breakglass.token-ttl` | duration | `PT2M` | FROZEN | Validity of the single-use break-glass token between credential resolution and the authorization call. |
+| `sessionlayer.breakglass.offline-code-count` | int | `10` | FROZEN | Default batch size for offline-code issuance. |
+| `sessionlayer.breakglass.offline-code-ttl` | duration | `P90D` | FROZEN | Default offline-code lifetime. |
+| `sessionlayer.breakglass.offline-code-entropy-bytes` | int | `16` | FROZEN | Offline-code entropy in bytes (16 = 128 bits). |
+| `sessionlayer.breakglass.review-sla` | duration | `PT72H` | FROZEN | Advisory deadline for the mandatory post-hoc activation review. An unreviewed activation stays a standing signal. It never auto-clears. |
 
 ## API behavior
 
-| Key | Type | Default | Effect |
-|---|---|---|---|
-| `sessionlayer.idempotency.ttl` | duration | `PT24H` | How long a recorded `Idempotency-Key` response is replayable; after it a reused key re-executes. |
-| `sessionlayer.session.terminate-lock-ttl` | duration | `PT5M` | Lifetime of the identity-scoped lock a session terminate pushes: long enough to reach a briefly disconnected Gateway, short enough that the identity can reconnect afterwards. |
+| Key | Type | Default | Class | Effect |
+|---|---|---|---|---|
+| `sessionlayer.idempotency.ttl` | duration | `PT24H` | FROZEN | How long a recorded `Idempotency-Key` response is replayable; after it a reused key re-executes. |
+| `sessionlayer.session.terminate-lock-ttl` | duration | `PT5M` | FROZEN | Lifetime of the identity-scoped lock a session terminate pushes: long enough to reach a briefly disconnected Gateway, short enough that the identity can reconnect afterwards. |
 
 ## High availability (`sessionlayer.ha.*`)
 
-| Key | Type | Default | Effect |
-|---|---|---|---|
-| `sessionlayer.ha.presence-staleness` | duration | `PT30S` | How long a node-owner's last-seen may age before the owner is treated as dead (three missed 10-second Gateway heartbeats). Governs both presence takeover and the routing gate: a stale owner reads as "node offline", failing closed. |
+| Key | Type | Default | Class | Effect |
+|---|---|---|---|---|
+| `sessionlayer.ha.presence-staleness` | duration | `PT30S` | FROZEN | How long a node-owner's last-seen may age before the owner is treated as dead (three missed 10-second Gateway heartbeats). Governs both presence takeover and the routing gate: a stale owner reads as "node offline", failing closed. |
 
 ## JIT access (`sessionlayer.jit.*`)
 
-| Key | Type | Default | Effect |
-|---|---|---|---|
-| `sessionlayer.jit.approval-window` | duration | `PT30M` | How long a request may sit pending before it expires unapproved. |
-| `sessionlayer.jit.max-grant-ttl` | duration | `PT8H` | Cluster ceiling on a JIT grant's TTL (`min` of the policy's TTL and this). The grant clock starts at final approval. |
-| `sessionlayer.jit.revoke-lock-ttl` | duration | `PT120S` | Bounded lifetime of the strict lock a revoke emits: its only job is tearing down the live session; the revoked state itself blocks re-authorization. |
-| `sessionlayer.jit.lookup-timeout` | duration | `PT0.15S` | Bounds the usable-grant lookup Authorize now runs on every connect. A timeout degrades to "no usable grant" (never widens access) instead of a fleet-wide fail-closed deny if the JIT-request table is degraded. |
-| `sessionlayer.jit.expiry.enabled` | boolean | `true` | Runs the scheduled sweep that expires overdue requests. |
-| `sessionlayer.jit.expiry.interval` | duration | `PT5M` | Cadence of the expiry sweep. |
+| Key | Type | Default | Class | Effect |
+|---|---|---|---|---|
+| `sessionlayer.jit.approval-window` | duration | `PT30M` | FROZEN | How long a request may sit pending before it expires unapproved. |
+| `sessionlayer.jit.max-grant-ttl` | duration | `PT8H` | FROZEN | Cluster ceiling on a JIT grant's TTL (`min` of the policy's TTL and this). The grant clock starts at final approval. |
+| `sessionlayer.jit.revoke-lock-ttl` | duration | `PT120S` | FROZEN | Bounded lifetime of the strict lock a revoke emits: its only job is tearing down the live session; the revoked state itself blocks re-authorization. |
+| `sessionlayer.jit.lookup-timeout` | duration | `PT0.15S` | FROZEN | Bounds the usable-grant lookup Authorize now runs on every connect. A timeout degrades to "no usable grant" (never widens access) instead of a fleet-wide fail-closed deny if the JIT-request table is degraded. |
+| `sessionlayer.jit.expiry.enabled` | boolean | `true` | INTERNAL | Runs the scheduled sweep that expires overdue requests. |
+| `sessionlayer.jit.expiry.interval` | duration | `PT5M` | FROZEN | Cadence of the expiry sweep. |
 
 ## Machine tokens (`sessionlayer.machine.*`)
 
-| Key | Type | Default | Effect |
-|---|---|---|---|
-| `sessionlayer.machine.issuer` | string | `sessionlayer://cp` | The `iss` stamped into (and required on) machine tokens, and the issuer identifier of the token endpoint. Set it to this Control Plane's own `https` URL with no path, for example `https://cp.example.com`, to accept `private_key_jwt` client assertions (their `aud` must be exactly this value) and to serve RFC 8414 metadata at `/.well-known/oauth-authorization-server`. Any other value refuses every assertion as `invalid_client`, answers the metadata path with `404`, and logs a startup warning. |
-| `sessionlayer.machine.audience` | string | `sessionlayer-cp-api` | The `aud` stamped into machine tokens. |
-| `sessionlayer.machine.token-ttl` | duration | `PT5M` | Machine-token lifetime. |
-| `sessionlayer.machine.clock-skew` | duration | `PT30S` | Tolerance for token expiry validation. |
-| `sessionlayer.machine.max-assertion-age` | duration | `PT5M` | How far in the future a `private_key_jwt` client assertion's `exp` may be. A later `exp` is refused as `invalid_client`. |
+| Key | Type | Default | Class | Effect |
+|---|---|---|---|---|
+| `sessionlayer.machine.issuer` | string | `sessionlayer://cp` | FROZEN | The `iss` stamped into (and required on) machine tokens, and the issuer identifier of the token endpoint. Set it to this Control Plane's own `https` URL with no path, for example `https://cp.example.com`, to accept `private_key_jwt` client assertions (their `aud` must be exactly this value) and to serve RFC 8414 metadata at `/.well-known/oauth-authorization-server`. Any other value refuses every assertion as `invalid_client`, answers the metadata path with `404`, and logs a startup warning. |
+| `sessionlayer.machine.audience` | string | `sessionlayer-cp-api` | FROZEN | The `aud` stamped into machine tokens. |
+| `sessionlayer.machine.token-ttl` | duration | `PT5M` | FROZEN | Machine-token lifetime. |
+| `sessionlayer.machine.clock-skew` | duration | `PT30S` | FROZEN | Tolerance for token expiry validation. |
+| `sessionlayer.machine.max-assertion-age` | duration | `PT5M` | FROZEN | How far in the future a `private_key_jwt` client assertion's `exp` may be. A later `exp` is refused as `invalid_client`. |
 
 ## Node lifecycle (`sessionlayer.node.*`)
 
-| Key | Type | Default | Effect |
-|---|---|---|---|
-| `sessionlayer.node.enrollment-approval-required` | boolean | `false` | When on, a newly registered agentless node starts `pending` and is excluded from targeting until an operator activates it. |
+| Key | Type | Default | Class | Effect |
+|---|---|---|---|---|
+| `sessionlayer.node.enrollment-approval-required` | boolean | `false` | FROZEN | When on, a newly registered agentless node starts `pending` and is excluded from targeting until an operator activates it. |
 
 ## OIDC relying party (`sessionlayer.oidc.*`)
 
 The user-facing OIDC login (Dashboard and SSH device flow). See
 [Authentication](../admin-guides/authentication.md).
 
-| Key | Type | Default | Effect |
-|---|---|---|---|
-| `sessionlayer.oidc.enabled` | boolean | `false` | Whether the OIDC relying party is configured. |
-| `sessionlayer.oidc.issuer` | string | none | The IdP issuer URL the ID token's `iss` must carry. |
-| `sessionlayer.oidc.client-id` | string | none | This Control Plane's OIDC client id (the required `aud`). |
-| `sessionlayer.oidc.client-secret` | string | none | The client secret, if the IdP requires one at the token endpoint. |
-| `sessionlayer.oidc.redirect-uri` | string | none | The public auth-code callback URL. Its origin is also the single source of the device-flow verification URL, never a request `Host` header. |
-| `sessionlayer.oidc.scopes` | list | `openid,profile,email` | Requested scopes. |
-| `sessionlayer.oidc.alg-allow-list` | list | `RS256,ES256` | Positive JWS algorithm allow-list (`alg:none` rejected). |
-| `sessionlayer.oidc.clock-skew` | duration | `PT60S` | Tolerance for `exp`/`iat`/`nbf`. |
-| `sessionlayer.oidc.jwks-cache-ttl` | duration | `PT5M` | JWKS cache TTL (key rotation picked up within this window). |
-| `sessionlayer.oidc.groups-claim` | string | `groups` | The claim mapped server-side to RBAC groups, never client-chosen. |
-| `sessionlayer.oidc.identity-claim` | string | `email` | The claim used as the resolved identity. A token without it is refused; there is no fallback to `sub`. |
-| `sessionlayer.oidc.require-email-verified` | boolean | `true` | With `identity-claim=email`, refuses a token that does not assert `email_verified=true`. `false` also accepts a token that omits the claim, for an IdP that never sends it (Microsoft Entra ID, for one), and logs a warning at startup. A token with `email_verified=false` is refused either way. |
-| `sessionlayer.oidc.state-hmac-key` | string (base64) | unset (derived from the KEK) | HMAC key deriving the PKCE verifier and nonce from `state`. Unset, it is derived from `sessionlayer.ca.local.kek-base64`, so every replica sharing the KEK shares it and sign-ins survive a restart. Set, it must decode to at least 32 bytes or startup fails; set it only to keep in-flight sign-ins valid across a KEK change. |
+| Key | Type | Default | Class | Effect |
+|---|---|---|---|---|
+| `sessionlayer.oidc.enabled` | boolean | `false` | FROZEN | Whether the OIDC relying party is configured. |
+| `sessionlayer.oidc.issuer` | string | none | FROZEN | The IdP issuer URL the ID token's `iss` must carry. |
+| `sessionlayer.oidc.client-id` | string | none | FROZEN | This Control Plane's OIDC client id (the required `aud`). |
+| `sessionlayer.oidc.client-secret` | string | none | FROZEN | The client secret, if the IdP requires one at the token endpoint. |
+| `sessionlayer.oidc.redirect-uri` | string | none | FROZEN | The public auth-code callback URL. Its origin is also the single source of the device-flow verification URL, never a request `Host` header. |
+| `sessionlayer.oidc.scopes` | list | `openid,profile,email` | FROZEN | Requested scopes. |
+| `sessionlayer.oidc.alg-allow-list` | list | `RS256,ES256` | FROZEN | Positive JWS algorithm allow-list (`alg:none` rejected). |
+| `sessionlayer.oidc.clock-skew` | duration | `PT60S` | FROZEN | Tolerance for `exp`/`iat`/`nbf`. |
+| `sessionlayer.oidc.jwks-cache-ttl` | duration | `PT5M` | FROZEN | JWKS cache TTL (key rotation picked up within this window). |
+| `sessionlayer.oidc.groups-claim` | string | `groups` | FROZEN | The claim mapped server-side to RBAC groups, never client-chosen. |
+| `sessionlayer.oidc.identity-claim` | string | `email` | FROZEN | The claim used as the resolved identity. A token without it is refused; there is no fallback to `sub`. |
+| `sessionlayer.oidc.require-email-verified` | boolean | `true` | FROZEN | With `identity-claim=email`, refuses a token that does not assert `email_verified=true`. `false` also accepts a token that omits the claim, for an IdP that never sends it (Microsoft Entra ID, for one), and logs a warning at startup. A token with `email_verified=false` is refused either way. |
+| `sessionlayer.oidc.state-hmac-key` | string (base64) | unset (derived from the KEK) | FROZEN | HMAC key deriving the PKCE verifier and nonce from `state`. Unset, it is derived from `sessionlayer.ca.local.kek-base64`, so every replica sharing the KEK shares it and sign-ins survive a restart. Set, it must decode to at least 32 bytes or startup fails; set it only to keep in-flight sign-ins valid across a KEK change. |
 
 The same identity rule applies wherever an IdP token names a principal: the browser sign-in, an
 IdP bearer token on the REST API, and back-channel logout. A refused sign-in writes a `denied`
@@ -245,22 +263,22 @@ IdP bearer token on the REST API, and back-channel logout. A refused sign-in wri
 
 ### Device flow (`sessionlayer.oidc.device.*`)
 
-| Key | Type | Default | Effect |
-|---|---|---|---|
-| `sessionlayer.oidc.device.poll-interval` | duration | `PT5S` | Poll interval advertised to the client. |
-| `sessionlayer.oidc.device.expiry` | duration | `PT10M` | How long a device flow stays pending before expiring. |
-| `sessionlayer.oidc.device.enforce-source-match` | boolean | `false` | When on, an approving-browser vs SSH source mismatch denies the flow. Off, the mismatch is flagged and audited: legitimate users often approve from a different network. |
+| Key | Type | Default | Class | Effect |
+|---|---|---|---|---|
+| `sessionlayer.oidc.device.poll-interval` | duration | `PT5S` | FROZEN | Poll interval advertised to the client. |
+| `sessionlayer.oidc.device.expiry` | duration | `PT10M` | FROZEN | How long a device flow stays pending before expiring. |
+| `sessionlayer.oidc.device.enforce-source-match` | boolean | `false` | FROZEN | When on, an approving-browser vs SSH source mismatch denies the flow. Off, the mismatch is flagged and audited: legitimate users often approve from a different network. |
 
 ## Recordings (`sessionlayer.recording.*`)
 
-| Key | Type | Default | Effect |
-|---|---|---|---|
-| `sessionlayer.recording.signed-url-ttl` | duration | `PT5M` | Lifetime of the single-object replay/export signed URL. Bytes never proxy through the Control Plane. |
-| `sessionlayer.recording.retention.enabled` | boolean | `true` | Runs the scheduled retention prune. |
-| `sessionlayer.recording.retention.cron` | cron | `0 0 * * * *` | Schedule of the retention prune (hourly). |
-| `sessionlayer.recording.reaper.enabled` | boolean | `true` | Runs the stuck-recording reaper, which marks `failed` a recording no Gateway will finalize (its Gateway crashed, or sealing failed after the recording began) and writes a `recording.reap` audit row for each. |
-| `sessionlayer.recording.reaper.stale-after` | duration | `PT1H` (floor `PT10M`) | A recording still `recording` is reaped once it is older than this and its session shows no sign of life for as long: the session ended that long ago, or it never ended and its lease has not been extended for that long (for a break-glass session, which holds no lease, its grant expired that long ago). Below-floor values are clamped with a warning, so a Gateway still retrying its upload and finalize is never overtaken. |
-| `sessionlayer.recording.reaper.interval` | duration | `PT15M` | Cadence of the stuck-recording reaper. |
+| Key | Type | Default | Class | Effect |
+|---|---|---|---|---|
+| `sessionlayer.recording.signed-url-ttl` | duration | `PT5M` | FROZEN | Lifetime of the single-object replay/export signed URL. Bytes never proxy through the Control Plane. |
+| `sessionlayer.recording.retention.enabled` | boolean | `true` | INTERNAL | Runs the scheduled retention prune. |
+| `sessionlayer.recording.retention.cron` | cron | `0 0 * * * *` | FROZEN | Schedule of the retention prune (hourly). |
+| `sessionlayer.recording.reaper.enabled` | boolean | `true` | INTERNAL | Runs the stuck-recording reaper, which marks `failed` a recording no Gateway will finalize (its Gateway crashed, or sealing failed after the recording began) and writes a `recording.reap` audit row for each. |
+| `sessionlayer.recording.reaper.stale-after` | duration | `PT1H` (floor `PT10M`) | FROZEN | A recording still `recording` is reaped once it is older than this and its session shows no sign of life for as long: the session ended that long ago, or it never ended and its lease has not been extended for that long (for a break-glass session, which holds no lease, its grant expired that long ago). Below-floor values are clamped with a warning, so a Gateway still retrying its upload and finalize is never overtaken. |
+| `sessionlayer.recording.reaper.interval` | duration | `PT15M` | FROZEN | Cadence of the stuck-recording reaper. |
 
 ### WORM object store (`sessionlayer.recording.worm.*`)
 
@@ -272,15 +290,15 @@ not the default endpoint's `9000`, so the quickstart sets the endpoint explicitl
 > leave `sessionlayer.recording.worm.access-key` blank to use the AWS default credential chain (IAM
 > role), and point `sessionlayer.recording.worm.endpoint` at an object-lock-enabled bucket.
 
-| Key | Type | Default | Effect |
-|---|---|---|---|
-| `sessionlayer.recording.worm.endpoint` | string (URL) | `http://localhost:9000` | S3 endpoint override, for any S3-compatible store that is not AWS S3. |
-| `sessionlayer.recording.worm.region` | string | `us-east-1` | AWS region (the SDK requires one even when the store ignores it). |
-| `sessionlayer.recording.worm.bucket` | string | `sessionlayer-recordings` | The WORM bucket encrypted recordings are written to (object lock on). |
-| `sessionlayer.recording.worm.access-key` | string | `sessionlayer` (dev) | Static access key. Blank ⇒ the AWS default credential provider chain. |
-| `sessionlayer.recording.worm.secret-key` | string | dev placeholder | Static secret key (dev only). |
-| `sessionlayer.recording.worm.path-style-access` | boolean | `true` | Path-style addressing (used by the development SeaweedFS; harmless for S3). |
-| `sessionlayer.recording.worm.credential-ttl` | duration | `PT120S` | TTL of the presigned single-object upload credential: it need only cover the PUT, never the session. |
+| Key | Type | Default | Class | Effect |
+|---|---|---|---|---|
+| `sessionlayer.recording.worm.endpoint` | string (URL) | `http://localhost:9000` | FROZEN | S3 endpoint override, for any S3-compatible store that is not AWS S3. |
+| `sessionlayer.recording.worm.region` | string | `us-east-1` | FROZEN | AWS region (the SDK requires one even when the store ignores it). |
+| `sessionlayer.recording.worm.bucket` | string | `sessionlayer-recordings` | FROZEN | The WORM bucket encrypted recordings are written to (object lock on). |
+| `sessionlayer.recording.worm.access-key` | string | `sessionlayer` (dev) | FROZEN | Static access key. Blank ⇒ the AWS default credential provider chain. |
+| `sessionlayer.recording.worm.secret-key` | string | dev placeholder | FROZEN | Static secret key (dev only). |
+| `sessionlayer.recording.worm.path-style-access` | boolean | `true` | FROZEN | Path-style addressing (used by the development SeaweedFS; harmless for S3). |
+| `sessionlayer.recording.worm.credential-ttl` | duration | `PT120S` | FROZEN | TTL of the presigned single-object upload credential: it need only cover the PUT, never the session. |
 
 ## REST security (`sessionlayer.rest-security.*`)
 
@@ -289,12 +307,12 @@ not the default endpoint's `9000`, so the quickstart sets the endpoint explicitl
 > with an empty or unparseable list, and it logs a warning at every startup while it is on. Prefer
 > the two first-class schemes (see the [API reference](api.md)).
 
-| Key | Type | Default | Effect |
-|---|---|---|---|
-| `sessionlayer.rest-security.basic-auth.enabled` | boolean | `false` | Enables the HTTP Basic escape hatch. |
-| `sessionlayer.rest-security.basic-auth.allowed-cidrs` | list | empty | Source CIDRs the escape hatch is reachable from (deny-only gate). |
-| `sessionlayer.rest-security.basic-auth.username` | string | none | The single operator username. |
-| `sessionlayer.rest-security.basic-auth.password-hash` | string | none | BCrypt hash of the operator password, never a raw password. |
+| Key | Type | Default | Class | Effect |
+|---|---|---|---|---|
+| `sessionlayer.rest-security.basic-auth.enabled` | boolean | `false` | FROZEN | Enables the HTTP Basic escape hatch. |
+| `sessionlayer.rest-security.basic-auth.allowed-cidrs` | list | empty | FROZEN | Source CIDRs the escape hatch is reachable from (deny-only gate). |
+| `sessionlayer.rest-security.basic-auth.username` | string | none | FROZEN | The single operator username. |
+| `sessionlayer.rest-security.basic-auth.password-hash` | string | none | FROZEN | BCrypt hash of the operator password, never a raw password. |
 
 ## REST client address and request deadline (`sessionlayer.web.*`)
 
@@ -302,10 +320,10 @@ The client address keys the authentication rate limits, gates the Basic escape h
 device-flow approval with its SSH source, and is the audit `sourceIp`. It is the TCP peer, unless
 that peer is inside `trusted-proxies`.
 
-| Key | Type | Default | Effect |
-|---|---|---|---|
-| `sessionlayer.web.trusted-proxies` | list of CIDR | empty (trust no proxy) | The reverse proxies (L7 load balancer, ingress) allowed to state the client address. From a peer inside these ranges, `X-Forwarded-For` is read right to left, skipping trusted hops, and the first untrusted hop is the client; scheme, host and port come from `X-Forwarded-Proto`, `X-Forwarded-Host` and `X-Forwarded-Port`. From any other peer every forwarding header is dropped unread. The standard `Forwarded` header and `X-Forwarded-Prefix` are never read. An entry that is not a CIDR, or is shorter than `/8` (IPv4) or `/32` (IPv6), fails startup. Write a single proxy as `/32` or `/128`. |
-| `sessionlayer.web.request-timeout` | duration | `PT15S` | Deadline on the whole REST/WebFlux request chain, matching `sessionlayer.mtls.rpc-timeout`'s own default: a query wedged past connection acquisition (a lock wait, a stalled scan) returns a clean `504` instead of hanging the caller forever. |
+| Key | Type | Default | Class | Effect |
+|---|---|---|---|---|
+| `sessionlayer.web.trusted-proxies` | list of CIDR | empty (trust no proxy) | FROZEN | The reverse proxies (L7 load balancer, ingress) allowed to state the client address. From a peer inside these ranges, `X-Forwarded-For` is read right to left, skipping trusted hops, and the first untrusted hop is the client; scheme, host and port come from `X-Forwarded-Proto`, `X-Forwarded-Host` and `X-Forwarded-Port`. From any other peer every forwarding header is dropped unread. The standard `Forwarded` header and `X-Forwarded-Prefix` are never read. An entry that is not a CIDR, or is shorter than `/8` (IPv4) or `/32` (IPv6), fails startup. Write a single proxy as `/32` or `/128`. |
+| `sessionlayer.web.request-timeout` | duration | `PT15S` | FROZEN | Deadline on the whole REST/WebFlux request chain, matching `sessionlayer.mtls.rpc-timeout`'s own default: a query wedged past connection acquisition (a lock wait, a stalled scan) returns a clean `504` instead of hanging the caller forever. |
 
 > **Warning:** with `trusted-proxies` empty, every client that reaches the Control Plane through a
 > load balancer is keyed by the balancer's address and shares its rate-limit buckets, so one caller
@@ -320,23 +338,23 @@ before the trusted-proxy check.
 
 ## Audit (`sessionlayer.audit.*`)
 
-| Key | Type | Default | Effect |
-|---|---|---|---|
-| `sessionlayer.audit.search.default-window` | duration | `P90D` | Time window applied to an audit search with no explicit lower bound (keeps partition pruning effective). |
-| `sessionlayer.audit.search.max-window` | duration | `P366D` | Widest explicit search range accepted; wider is a `422`. |
-| `sessionlayer.audit.partition-maintenance.enabled` | boolean | `true` | Runs the scheduled audit-partition maintenance. |
-| `sessionlayer.audit.partition-maintenance.cron` | cron | `0 0 3 1 * *` | Schedule of partition maintenance (monthly). |
+| Key | Type | Default | Class | Effect |
+|---|---|---|---|---|
+| `sessionlayer.audit.search.default-window` | duration | `P90D` | FROZEN | Time window applied to an audit search with no explicit lower bound (keeps partition pruning effective). |
+| `sessionlayer.audit.search.max-window` | duration | `P366D` | FROZEN | Widest explicit search range accepted; wider is a `422`. |
+| `sessionlayer.audit.partition-maintenance.enabled` | boolean | `true` | INTERNAL | Runs the scheduled audit-partition maintenance. |
+| `sessionlayer.audit.partition-maintenance.cron` | cron | `0 0 3 1 * *` | FROZEN | Schedule of partition maintenance (monthly). |
 
 ## CA key encryption and cold start
 
-| Key | Type | Default | Effect |
-|---|---|---|---|
-| `sessionlayer.ca.local.kek-base64` | string (base64) | none | The key-encryption key wrapping local-backend CA private keys. Production must set it (32 bytes, base64). |
-| `sessionlayer.ca.local.kek-reference` | string | none | An operator-visible label for the KEK in use. |
-| `sessionlayer.ca.local.allow-dev-kek` | boolean | `false` | Marks the deployment as development: allows starting with the built-in dev KEK, and with a published database password (the shipped `cp_runtime` or `sessionlayer`, or a deploy example's `REPLACE-ME` placeholder, compared ignoring case and surrounding blanks) in `spring.r2dbc.password`, `spring.flyway.password` or `spring.flyway.placeholders.cpRuntimePassword`. Both are refused at startup otherwise (fail closed). |
-| `sessionlayer.ca.provision-timeout` | duration | `PT10S` | Wall-clock bound on provisioning one incoming CA key during a rotation, whatever the backend. A key service that is slow rather than down makes the rotate call fail with a named refusal once this elapses, rather than hang. Independent of each backend's own HTTP timeouts, which cannot bound a response that trickles. Took over this role from `sessionlayer.ca.azure.timeout`; see [Upgrades](../operations/upgrades.md#renamed-configuration-properties). |
-| `sessionlayer.coldstart.enabled` | boolean | `true` | Provisions operator settings and the three SSH CAs at startup, exactly once, idempotently. |
-| `sessionlayer.coldstart.timeout-seconds` | long | `60` | Bound on cold-start provisioning; a stuck provisioner crashes the boot rather than hanging it. |
+| Key | Type | Default | Class | Effect |
+|---|---|---|---|---|
+| `sessionlayer.ca.local.kek-base64` | string (base64) | none | FROZEN | The key-encryption key wrapping local-backend CA private keys. Production must set it (32 bytes, base64). |
+| `sessionlayer.ca.local.kek-reference` | string | none | FROZEN | An operator-visible label for the KEK in use. |
+| `sessionlayer.ca.local.allow-dev-kek` | boolean | `false` | INTERNAL | Marks the deployment as development: allows starting with the built-in dev KEK, and with a published database password (the shipped `cp_runtime` or `sessionlayer`, or a deploy example's `REPLACE-ME` placeholder, compared ignoring case and surrounding blanks) in `spring.r2dbc.password`, `spring.flyway.password` or `spring.flyway.placeholders.cpRuntimePassword`. Both are refused at startup otherwise (fail closed). |
+| `sessionlayer.ca.provision-timeout` | duration | `PT10S` | FROZEN | Wall-clock bound on provisioning one incoming CA key during a rotation, whatever the backend. A key service that is slow rather than down makes the rotate call fail with a named refusal once this elapses, rather than hang. Independent of each backend's own HTTP timeouts, which cannot bound a response that trickles. Took over this role from `sessionlayer.ca.azure.timeout`; see [Upgrades](../operations/upgrades.md#renamed-configuration-properties). |
+| `sessionlayer.coldstart.enabled` | boolean | `true` | INTERNAL | Provisions operator settings and the three SSH CAs at startup, exactly once, idempotently. |
+| `sessionlayer.coldstart.timeout-seconds` | long | `60` | INTERNAL | Bound on cold-start provisioning; a stuck provisioner crashes the boot rather than hanging it. |
 
 > **Warning:** `sessionlayer.ca.local.allow-dev-kek=true` is for development and tests only. With
 > the dev KEK anyone holding the database can unwrap your CA keys. Production sets a real
@@ -348,13 +366,13 @@ Adopts a `user`, `session`, or `host` CA onto Azure Key Vault; unset, every CA s
 [Certificate authorities](../admin-guides/certificate-authorities.md#adopt-key-vault-for-a-ca) for
 the adoption procedure and the minimum Azure role.
 
-| Key | Type | Default | Effect |
-|---|---|---|---|
-| `sessionlayer.ca.azure.enabled` | boolean | `false` | Whether the Azure Key Vault CA backend is configured on this Control Plane. Off, `azure_keyvault` is refused with a `422` naming this property. |
-| `sessionlayer.ca.azure.vault-uri` | string (URL) | none | The one vault this Control Plane signs in. Required when `enabled=true`; must be an absolute `https://` URL, or startup fails naming the property. A `keyReference` naming any other vault is refused - this is an allow-list anchor, not just a connection string. |
-| `sessionlayer.ca.azure.credential` | enum | `DEFAULT` | Which `azure-identity` credential builds the vault's token: `DEFAULT` (the standard Azure credential chain), `MANAGED_IDENTITY`, or `WORKLOAD_IDENTITY`. |
-| `sessionlayer.ca.azure.client-id` | string | none | Pins the managed/workload identity's client id, for a host with more than one attached. |
-| `sessionlayer.ca.azure.timeout` | duration | `PT10S` | The HTTP client's connection and response timeout on every call to the vault. The provisioning step of a rotation is bounded separately by `sessionlayer.ca.provision-timeout`. |
+| Key | Type | Default | Class | Effect |
+|---|---|---|---|---|
+| `sessionlayer.ca.azure.enabled` | boolean | `false` | FROZEN | Whether the Azure Key Vault CA backend is configured on this Control Plane. Off, `azure_keyvault` is refused with a `422` naming this property. |
+| `sessionlayer.ca.azure.vault-uri` | string (URL) | none | FROZEN | The one vault this Control Plane signs in. Required when `enabled=true`; must be an absolute `https://` URL, or startup fails naming the property. A `keyReference` naming any other vault is refused - this is an allow-list anchor, not just a connection string. |
+| `sessionlayer.ca.azure.credential` | enum | `DEFAULT` | FROZEN | Which `azure-identity` credential builds the vault's token: `DEFAULT` (the standard Azure credential chain), `MANAGED_IDENTITY`, or `WORKLOAD_IDENTITY`. |
+| `sessionlayer.ca.azure.client-id` | string | none | FROZEN | Pins the managed/workload identity's client id, for a host with more than one attached. |
+| `sessionlayer.ca.azure.timeout` | duration | `PT10S` | FROZEN | The HTTP client's connection and response timeout on every call to the vault. The provisioning step of a rotation is bounded separately by `sessionlayer.ca.provision-timeout`. |
 
 ## AWS KMS CA backend (`sessionlayer.ca.aws.*`)
 
@@ -362,16 +380,16 @@ Adopts a `user`, `session`, or `host` CA onto AWS KMS; unset, every CA stays on 
 [Certificate authorities](../admin-guides/certificate-authorities.md#adopt-aws-kms-for-a-ca) for
 the adoption procedure and the minimum IAM policy.
 
-| Key | Type | Default | Effect |
-|---|---|---|---|
-| `sessionlayer.ca.aws.enabled` | boolean | `false` | Whether the AWS KMS CA backend is configured on this Control Plane. Off, `aws_kms` is refused with a `422` naming this property. |
-| `sessionlayer.ca.aws.region` | string | none | The region this Control Plane signs in. Required when `enabled=true`; matched against `[a-z0-9-]+`, or startup fails naming the property. |
-| `sessionlayer.ca.aws.account-id` | string | none | The AWS account the signing key lives in. Required when `enabled=true`; exactly 12 digits. |
-| `sessionlayer.ca.aws.partition` | enum | `aws` | `aws`, `aws-us-gov`, or `aws-cn`. |
-| `sessionlayer.ca.aws.endpoint-override` | string (URL) | none | Sends every KMS call to this endpoint instead of the region's. Requires `allow-endpoint-override=true` whatever the scheme. Must be an absolute URL with a host, and `https` unless `allow-insecure-endpoint=true` is set as well; no other scheme is ever accepted. |
-| `sessionlayer.ca.aws.allow-endpoint-override` | boolean | `false` | Required for any `endpoint-override` at all. Development and tests only. |
-| `sessionlayer.ca.aws.allow-insecure-endpoint` | boolean | `false` | Required in addition to `allow-endpoint-override` for a plaintext (`http`) endpoint. Development and tests only. |
-| `sessionlayer.ca.aws.timeout` | duration | `PT10S` | Applied to the KMS client four ways: connection timeout, socket timeout, API-call timeout, and per-attempt timeout. The provisioning step of a rotation is bounded separately by `sessionlayer.ca.provision-timeout`. |
+| Key | Type | Default | Class | Effect |
+|---|---|---|---|---|
+| `sessionlayer.ca.aws.enabled` | boolean | `false` | FROZEN | Whether the AWS KMS CA backend is configured on this Control Plane. Off, `aws_kms` is refused with a `422` naming this property. |
+| `sessionlayer.ca.aws.region` | string | none | FROZEN | The region this Control Plane signs in. Required when `enabled=true`; matched against `[a-z0-9-]+`, or startup fails naming the property. |
+| `sessionlayer.ca.aws.account-id` | string | none | FROZEN | The AWS account the signing key lives in. Required when `enabled=true`; exactly 12 digits. |
+| `sessionlayer.ca.aws.partition` | enum | `aws` | FROZEN | `aws`, `aws-us-gov`, or `aws-cn`. |
+| `sessionlayer.ca.aws.endpoint-override` | string (URL) | none | INTERNAL | Sends every KMS call to this endpoint instead of the region's. Requires `allow-endpoint-override=true` whatever the scheme. Must be an absolute URL with a host, and `https` unless `allow-insecure-endpoint=true` is set as well; no other scheme is ever accepted. |
+| `sessionlayer.ca.aws.allow-endpoint-override` | boolean | `false` | INTERNAL | Required for any `endpoint-override` at all. Development and tests only. |
+| `sessionlayer.ca.aws.allow-insecure-endpoint` | boolean | `false` | INTERNAL | Required in addition to `allow-endpoint-override` for a plaintext (`http`) endpoint. Development and tests only. |
+| `sessionlayer.ca.aws.timeout` | duration | `PT10S` | FROZEN | Applied to the KMS client four ways: connection timeout, socket timeout, API-call timeout, and per-attempt timeout. The provisioning step of a rotation is bounded separately by `sessionlayer.ca.provision-timeout`. |
 
 `region`, `account-id` and `partition` are an allow-list anchor, not connection details: a
 `keyReference` naming any other account, region or partition is refused, so a `config.ca_config`

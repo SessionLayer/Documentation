@@ -28,9 +28,9 @@ Prerequisites:
 |---|---|---|
 | SSH port | high port (`:2222`), Service/LB maps `:22` to it | binds `:22` directly |
 | Privilege | starts non-root (uid 65532) | starts root, drops after bind |
-| Assets | `deploy/helm/sessionlayer-gateway/`, or `deploy/kubernetes/gateway.yaml` | `deploy/systemd/sessionlayer-gateway.service` |
+| Assets | `deploy/helm/sessionlayer-gateway/`, or the EXAMPLE `deploy/kubernetes/gateway.yaml` | `deploy/systemd/sessionlayer-gateway.service` |
 | Filesystem | read-only rootfs + Landlock | `ProtectSystem=strict` + Landlock |
-| Egress control | the chart's `networkPolicy.*`, or `deploy/kubernetes/networkpolicy.yaml` | host firewall |
+| Egress control | the chart's `networkPolicy.*`, or the EXAMPLE `deploy/kubernetes/networkpolicy.yaml` | host firewall |
 
 `deploy/kubernetes/gateway.yaml` ships a Secret holding `gateway.json`, a
 ConfigMap holding the Control Plane's CA certificate, a Deployment with the
@@ -321,6 +321,10 @@ token and its own values file. For a fleet serving agent-based nodes,
 session landing on a Gateway that does not own the node's agent channel has no
 way to signal the one that does. See
 [High availability](../admin-guides/high-availability.md).
+
+> **Note:** the manifests under `deploy/kubernetes/` are EXAMPLE manifests, not a promised
+> interface: their contents can change in any release. The [Helm charts](helm.md) are the
+> supported Kubernetes install, and their values are FROZEN.
 
 The plain manifests remain the non-Helm reference. Apply
 `deploy/kubernetes/networkpolicy.yaml` and `deploy/kubernetes/gateway.yaml`,

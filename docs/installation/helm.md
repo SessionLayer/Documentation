@@ -65,9 +65,10 @@ unrecoverable without deleting the node by hand; and the Control Plane's
 NetworkPolicy could not match the Agent DaemonSet, which must run with
 `hostNetwork`.
 
-The plain manifests under each repository's `deploy/kubernetes/` remain the
-reference for a deployment that does not use Helm, and remain **statically
-validated only** — they were not part of that install.
+The plain manifests under each repository's `deploy/kubernetes/` are EXAMPLE manifests for a
+deployment that does not use Helm. They are not a promised interface, their contents can change in
+any release, and they are validated statically only: they were not part of that install. The chart
+values are FROZEN.
 
 ## Nothing installs with a working credential
 
