@@ -131,13 +131,13 @@ to speak TLS itself, which is the case that fails closed.
 Control Planes are stateless-except-Postgres; run several behind your L7
 balancer.
 
-> **Note:** two in-memory keys are per-instance by default, which shows up in
-> HA as "a login begun on instance A cannot complete on instance B" and "a
-> machine token minted by A fails on B". Set the shared
-> `sessionlayer.oidc.state-hmac-key` so OIDC logins complete across
-> instances, and either use session affinity for machine-token consumers or
-> accept re-auth on failover (machine tokens are short-lived by design).
-> This is a documented accepted risk of the current release.
+> **Note:** the machine-token signing key and the OIDC state key are both
+> derived from the CA key-encryption key, so every instance that shares the
+> KEK accepts the others' machine tokens, and an OIDC login begun on one
+> instance completes on another. Give every instance the same
+> `sessionlayer.ca.local.kek-base64`. A configured
+> `sessionlayer.oidc.state-hmac-key` replaces the derived state key and must
+> then be the same on every instance too.
 
 The heavier dependency is Postgres itself: authorization and audit writes are
 the platform's source of truth, so its replication mode bounds your data-loss

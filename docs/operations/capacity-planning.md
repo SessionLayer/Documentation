@@ -110,8 +110,10 @@ uncached, on every call, plus the session-limit policy table twice (once
 for the concurrency cap, once for the duration and idle ceilings). Its cost
 is therefore proportional to the size of `config.dp_rule`,
 `runtime.access_lock`, and `config.session_limit_policy`, and not only to
-your session rate. Keeping those tables small is a latency lever; releasing
-expired locks matters for the same reason.
+your session rate. Keeping those tables small is a latency lever. Expired
+locks leave `runtime.access_lock` on their own: the Control Plane deletes
+those expired for longer than `sessionlayer.locks.expired-retention` (60 s)
+every `sessionlayer.locks.prune.interval` (5 min).
 
 Certificate signing and other blocking crypto run on Reactor's
 `boundedElastic` scheduler, whose default thread cap is ten times the CPU

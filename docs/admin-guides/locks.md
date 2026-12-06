@@ -39,10 +39,12 @@ curl -s https://cp.example.com/v1/locks \
 ```
 
 Within the push-propagation window (sub-second to a few seconds per healthy
-Gateway), Alice's live sessions are torn down and any reconnect gets the
-standard generic "access denied by policy". The reason is operator-facing
-only. The locked user is never told a lock exists, because a lock denial must
-be indistinguishable from any other denial.
+Gateway, and up to `sessionlayer.locks.resync-interval`, 10 s by default, for
+a Gateway streaming from another Control Plane replica), Alice's live sessions
+are torn down and any reconnect gets the standard generic "access denied by
+policy". The reason is operator-facing only. The locked user is never told a
+lock exists, because a lock denial must be indistinguishable from any other
+denial.
 
 Confirm it landed before you rely on it (`lock:read`):
 
