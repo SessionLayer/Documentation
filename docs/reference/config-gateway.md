@@ -82,12 +82,12 @@ certificate TTL has elapsed, jittered to de-synchronize a fleet.
 | `ssh.login_grace_secs` | int (s) | `120` | Time from accept to successful authentication, for every method until an OIDC device flow starts. |
 | `ssh.device_flow_login_grace_secs` | int (s) | `300` | Time from accept to successful authentication once an OIDC device flow has started. At least `ssh.login_grace_secs`; must exceed `ssh.device_flow.poll_timeout_secs`. |
 | `ssh.max_connections` | int | `512` | Cap on concurrent outer-leg connections, authenticated or not; over the cap is dropped at accept. |
-| `ssh.max_startups.begin` | int | `64` | Unauthenticated connections at which random early drop starts (OpenSSH `MaxStartups` semantics). |
-| `ssh.max_startups.rate` | int (%) | `30` | Drop probability at `begin`, rising linearly to 100 at `full`. |
+| `ssh.max_startups.begin` | int | `64` | Unauthenticated connections at which random early drop starts (OpenSSH `MaxStartups` semantics). Between 1 and `ssh.max_startups.full`. |
+| `ssh.max_startups.rate` | int (%) | `30` | Drop probability at `begin`, rising linearly to 100 at `full`. At most 100. |
 | `ssh.max_startups.full` | int | `256` | Unauthenticated connections at which every new one is dropped. Must be below `ssh.max_connections`, so connections without a credential never take every slot. |
-| `ssh.per_source_max_startups` | int | `10` | Cap on unauthenticated connections from one source netblock (the real client address, after any PROXY header); the excess is dropped before the banner. On by default. An automation host or office NAT that opens many handshakes at once may need it raised. |
-| `ssh.per_source_netblock_size.ipv4` | int (prefix) | `32` | IPv4 prefix length that groups sources for `per_source_max_startups`. |
-| `ssh.per_source_netblock_size.ipv6` | int (prefix) | `64` | IPv6 prefix length that groups sources; `/64` because one subscriber usually holds a whole `/64`. |
+| `ssh.per_source_max_startups` | int | `10` | Cap on unauthenticated connections from one source netblock (the real client address, after any PROXY header); the excess is dropped before the banner. Between 1 and `ssh.max_startups.full`, so it cannot be turned off. An automation host or office NAT that opens many handshakes at once may need it raised. |
+| `ssh.per_source_netblock_size.ipv4` | int (prefix) | `32` | IPv4 prefix length that groups sources for `per_source_max_startups`. At most 32. |
+| `ssh.per_source_netblock_size.ipv6` | int (prefix) | `64` | IPv6 prefix length that groups sources; `/64` because one subscriber usually holds a whole `/64`. At most 128. |
 | `ssh.max_auth_attempts` | int | `6` | Per-connection cap on credential-resolution attempts (each is one Control Plane RPC). After the cap the connection is hard-rejected. |
 | `ssh.source_ip_allowlist` | list of CIDR | empty (allow all) | Global source-IP gate, evaluated at TCP accept against the real client IP, before any SSH banner. Non-empty drops any source outside it. |
 | `ssh.target_separator` | char | `%` | The username-encoding separator (`login%node`). |
@@ -160,7 +160,7 @@ session rather than running it unrecorded.
 | `ssh.recorder.upload_max_attempts` | int | `4` | Max attempts (including the first) for the upload; transient store faults retry with backoff. |
 | `ssh.recorder.require_https` | boolean | `true` | Require an https WORM store URL. Set `false` only for a plain-http development object store. |
 | `ssh.recorder.upload_ca_pem_path` | path | unset | PEM CA certificate(s) the https WORM store's certificate chains to. There are no implicit web-PKI roots, so the Gateway refuses to start with `require_https` on and this unset, and a file it cannot read or that holds no certificate also fails the start. The Helm chart sets it from `ssh.recorder.uploadCa`. |
-| `ssh.recorder.finalize_max_attempts` | int | `5` | Max attempts (including the first) for the FinalizeRecording call that commits the hash-chain head/digest after the object is already uploaded; retries with backoff on a transient Control Plane failure. There is no CP-side reaper for a lost commit, so this is retried harder than the upload. |
+| `ssh.recorder.finalize_max_attempts` | int | `5` | Max attempts (including the first) for the FinalizeRecording call that commits the hash-chain head/digest after the object is already uploaded; retries with backoff on a transient Control Plane failure. A commit that never lands leaves the recording `recording` until the Control Plane's stuck-recording reaper marks it `failed` (`sessionlayer.recording.reaper.*`), so this is retried harder than the upload. |
 
 ### Re-evaluation and locks (`ssh.reeval`)
 

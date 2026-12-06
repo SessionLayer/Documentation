@@ -29,7 +29,7 @@ The mutually-authenticated TLS 1.3 gRPC plane the Gateways and Agents talk to.
 | Key | Type | Default | Effect |
 |---|---|---|---|
 | `sessionlayer.mtls.server.enabled` | boolean | `true` | Whether to start the mTLS gRPC server. |
-| `sessionlayer.mtls.server.port` | int | `9090` | The gRPC listen port (`0` = ephemeral, used by tests). Deployment examples expose it as `9443`. |
+| `sessionlayer.mtls.server.port` | int | `9443` | The gRPC listen port (`0` = ephemeral, used by tests). The image `EXPOSE`s it, and the Gateway's `cp_mtls_endpoint` and the Agent's `--cp-endpoint` default to it. |
 | `sessionlayer.mtls.server.bind-address` | string | `0.0.0.0` | The bind address. The channel is authenticated, so peer identity, not the bind address, is the security boundary. |
 | `sessionlayer.mtls.server.hostnames` | list | `localhost,controlplane` | SANs stamped into the Control Plane's gRPC server certificate; Gateways and Agents verify against these. |
 | `sessionlayer.mtls.server.max-inbound-message-size` | int (bytes) | `65536` | Max inbound message size. The plane carries only small control messages, so this is deliberately tight. |
@@ -84,12 +84,18 @@ a positive algorithm allow-list (no shared secret).
 | `sessionlayer.auth.otp-entropy-bytes` | int | `16` | OTP entropy in bytes (16 = 128 bits). |
 | `sessionlayer.auth.otp-verify.max` | int | `5` | Fixed-window rate limit on OTP verification: attempts per window. |
 | `sessionlayer.auth.otp-verify.window` | duration | `PT1M` | The OTP-verify rate-limit window. |
-| `sessionlayer.auth.token-endpoint.max` | int | `30` | Rate limit on the machine token endpoint: requests per window. |
+| `sessionlayer.auth.token-endpoint.max` | int | `30` | Rate limit on the machine token endpoint, per client address: requests per window. Back-channel logout uses the same limits in a bucket of its own. |
 | `sessionlayer.auth.token-endpoint.window` | duration | `PT1M` | The token-endpoint rate-limit window. |
+| `sessionlayer.auth.code-entry.max` | int | `10` | Rate limit on user codes entered on the device-flow verification page, per client address: attempts per window. |
+| `sessionlayer.auth.code-entry.window` | duration | `PT1M` | The code-entry rate-limit window. |
 | `sessionlayer.auth.device-poll.max` | int | `60` | Rate limit on device-flow polling: polls per window. |
 | `sessionlayer.auth.device-poll.window` | duration | `PT1M` | The device-poll rate-limit window. |
 | `sessionlayer.auth.maintenance.enabled` | boolean | `true` | Runs the scheduled cleanup of expired auth artifacts. |
 | `sessionlayer.auth.maintenance.cron` | cron | `0 7 * * * *` | Schedule of the auth maintenance sweep (Spring 6-field cron). |
+
+Every rate limit keyed by client address counts an IPv4 client per address and an IPv6 client per
+`/64`. The client address is the one `sessionlayer.web.trusted-proxies` resolves (see
+[REST client address](#rest-client-address-and-request-deadline-sessionlayerweb)).
 
 ## Authorization (`sessionlayer.authz.*`)
 
@@ -101,10 +107,18 @@ a positive algorithm allow-list (no shared secret).
 
 ## Lock feed (`sessionlayer.locks.*`)
 
+A replica pushes the lock changes made through it to the Gateways streaming from it. A change made
+through another replica reaches them in the full snapshot every stream is re-sent from the database
+each `resync-interval`.
+
 | Key | Type | Default | Effect |
 |---|---|---|---|
 | `sessionlayer.locks.heartbeat-interval` | duration | `PT10S` | Liveness beat on the lock-push stream. A Gateway that misses beats marks the feed unhealthy and forces per-channel re-validation. |
 | `sessionlayer.locks.stream-buffer-capacity` | int | `512` | Per-connection bounded buffer of pending lock events. On overflow the stream fails so the Gateway reconnects and resyncs, never a silently dropped deny. |
+| `sessionlayer.locks.resync-interval` | duration | `PT10S` | How often every open lock stream is re-sent a full snapshot read from the database. Bounds how long a lock created or released on one replica takes to reach Gateways streaming from another. Must be positive. |
+| `sessionlayer.locks.expired-retention` | duration | `PT60S` | How long an expired lock stays in snapshots and in the table, so a lock that expires between two resyncs still tears its sessions down everywhere. Must be at least twice `resync-interval`, or startup fails. |
+| `sessionlayer.locks.prune.enabled` | boolean | `true` | Runs the scheduled delete of locks expired for longer than `expired-retention`. |
+| `sessionlayer.locks.prune.interval` | duration | `PT5M` | Cadence of the expired-lock prune. |
 
 ## Session limits (`sessionlayer.session-limits.*`)
 
@@ -202,8 +216,18 @@ The user-facing OIDC login (Dashboard and SSH device flow). See
 | `sessionlayer.oidc.clock-skew` | duration | `PT60S` | Tolerance for `exp`/`iat`/`nbf`. |
 | `sessionlayer.oidc.jwks-cache-ttl` | duration | `PT5M` | JWKS cache TTL (key rotation picked up within this window). |
 | `sessionlayer.oidc.groups-claim` | string | `groups` | The claim mapped server-side to RBAC groups, never client-chosen. |
-| `sessionlayer.oidc.identity-claim` | string | `email` | The claim used as the resolved identity (falls back to `sub`). |
-| `sessionlayer.oidc.state-hmac-key` | string (base64) | per-boot random | HMAC key deriving the PKCE verifier and nonce from `state`. Set a shared value across HA instances so a login begun on one instance completes on another. |
+| `sessionlayer.oidc.identity-claim` | string | `email` | The claim used as the resolved identity. A token without it is refused; there is no fallback to `sub`. |
+| `sessionlayer.oidc.require-email-verified` | boolean | `true` | With `identity-claim=email`, refuses a token that does not assert `email_verified=true`. `false` also accepts a token that omits the claim, for an IdP that never sends it (Microsoft Entra ID, for one), and logs a warning at startup. A token with `email_verified=false` is refused either way. |
+| `sessionlayer.oidc.state-hmac-key` | string (base64) | unset (derived from the KEK) | HMAC key deriving the PKCE verifier and nonce from `state`. Unset, it is derived from `sessionlayer.ca.local.kek-base64`, so every replica sharing the KEK shares it and sign-ins survive a restart. Set, it must decode to at least 32 bytes or startup fails; set it only to keep in-flight sign-ins valid across a KEK change. |
+
+The same identity rule applies wherever an IdP token names a principal: the browser sign-in, an
+IdP bearer token on the REST API, and back-channel logout. A refused sign-in writes a `denied`
+`oidc.login` audit row whose `reason` is `identity_claim_missing` or `email_not_verified`.
+
+> **Warning:** `sessionlayer.oidc.require-email-verified=false` accepts an address the IdP has not
+> verified. RBAC bindings, pins and audit rows are keyed by that address, and some IdPs let a user
+> or tenant set it. Restrict who can sign in at the IdP, or key identities by an immutable claim
+> (`identity-claim=sub`, or `oid` on Entra ID).
 
 ### Device flow (`sessionlayer.oidc.device.*`)
 
@@ -220,6 +244,9 @@ The user-facing OIDC login (Dashboard and SSH device flow). See
 | `sessionlayer.recording.signed-url-ttl` | duration | `PT5M` | Lifetime of the single-object replay/export signed URL. Bytes never proxy through the Control Plane. |
 | `sessionlayer.recording.retention.enabled` | boolean | `true` | Runs the scheduled retention prune. |
 | `sessionlayer.recording.retention.cron` | cron | `0 0 * * * *` | Schedule of the retention prune (hourly). |
+| `sessionlayer.recording.reaper.enabled` | boolean | `true` | Runs the stuck-recording reaper, which marks `failed` a recording no Gateway will finalize (its Gateway crashed, or sealing failed after the recording began) and writes a `recording.reap` audit row for each. |
+| `sessionlayer.recording.reaper.stale-after` | duration | `PT1H` (floor `PT10M`) | A recording still `recording` is reaped once it is older than this and its session shows no sign of life for as long: the session ended that long ago, or it never ended and its lease has not been extended for that long (for a break-glass session, which holds no lease, its grant expired that long ago). Below-floor values are clamped with a warning, so a Gateway still retrying its upload and finalize is never overtaken. |
+| `sessionlayer.recording.reaper.interval` | duration | `PT15M` | Cadence of the stuck-recording reaper. |
 
 ### WORM object store (`sessionlayer.recording.worm.*`)
 
@@ -255,11 +282,27 @@ not the default endpoint's `9000`, so the quickstart sets the endpoint explicitl
 | `sessionlayer.rest-security.basic-auth.username` | string | none | The single operator username. |
 | `sessionlayer.rest-security.basic-auth.password-hash` | string | none | BCrypt hash of the operator password, never a raw password. |
 
-## REST request deadline (`sessionlayer.web.*`)
+## REST client address and request deadline (`sessionlayer.web.*`)
+
+The client address keys the authentication rate limits, gates the Basic escape hatch, correlates a
+device-flow approval with its SSH source, and is the audit `sourceIp`. It is the TCP peer, unless
+that peer is inside `trusted-proxies`.
 
 | Key | Type | Default | Effect |
 |---|---|---|---|
+| `sessionlayer.web.trusted-proxies` | list of CIDR | empty (trust no proxy) | The reverse proxies (L7 load balancer, ingress) allowed to state the client address. From a peer inside these ranges, `X-Forwarded-For` is read right to left, skipping trusted hops, and the first untrusted hop is the client; scheme, host and port come from `X-Forwarded-Proto`, `X-Forwarded-Host` and `X-Forwarded-Port`. From any other peer every forwarding header is dropped unread. The standard `Forwarded` header and `X-Forwarded-Prefix` are never read. An entry that is not a CIDR, or is shorter than `/8` (IPv4) or `/32` (IPv6), fails startup. Write a single proxy as `/32` or `/128`. |
 | `sessionlayer.web.request-timeout` | duration | `PT15S` | Deadline on the whole REST/WebFlux request chain, matching `sessionlayer.mtls.rpc-timeout`'s own default: a query wedged past connection acquisition (a lock wait, a stalled scan) returns a clean `504` instead of hanging the caller forever. |
+
+> **Warning:** with `trusted-proxies` empty, every client that reaches the Control Plane through a
+> load balancer is keyed by the balancer's address and shares its rate-limit buckets, so one caller
+> can spend the allowance for everyone. Behind a proxy, list its addresses. Any peer inside these
+> ranges can name any client address, so never list a range that holds untrusted hosts, such as a
+> whole pod network.
+
+The Control Plane reads the forwarding headers itself, so the shipped
+`server.forward-headers-strategy=none` stays. Any value other than `none` or `framework` fails
+startup: `native` would let the HTTP server rewrite the peer address from any client's headers
+before the trusted-proxy check.
 
 ## Audit (`sessionlayer.audit.*`)
 
@@ -276,7 +319,7 @@ not the default endpoint's `9000`, so the quickstart sets the endpoint explicitl
 |---|---|---|---|
 | `sessionlayer.ca.local.kek-base64` | string (base64) | none | The key-encryption key wrapping local-backend CA private keys. Production must set it (32 bytes, base64). |
 | `sessionlayer.ca.local.kek-reference` | string | none | An operator-visible label for the KEK in use. |
-| `sessionlayer.ca.local.allow-dev-kek` | boolean | `false` | Allows starting with the built-in dev KEK. Refused otherwise (fail closed). |
+| `sessionlayer.ca.local.allow-dev-kek` | boolean | `false` | Marks the deployment as development: allows starting with the built-in dev KEK, and with a published database password (the shipped `cp_runtime` or `sessionlayer`, or a deploy example's `REPLACE-ME` placeholder, compared ignoring case and surrounding blanks) in `spring.r2dbc.password`, `spring.flyway.password` or `spring.flyway.placeholders.cpRuntimePassword`. Both are refused at startup otherwise (fail closed). |
 | `sessionlayer.ca.provision-timeout` | duration | `PT10S` | Wall-clock bound on provisioning one incoming CA key during a rotation, whatever the backend. A key service that is slow rather than down makes the rotate call fail with a named refusal once this elapses, rather than hang. Independent of each backend's own HTTP timeouts, which cannot bound a response that trickles. Took over this role from `sessionlayer.ca.azure.timeout`; see [Upgrades](../operations/upgrades.md#renamed-configuration-properties). |
 | `sessionlayer.coldstart.enabled` | boolean | `true` | Provisions operator settings and the three SSH CAs at startup, exactly once, idempotently. |
 | `sessionlayer.coldstart.timeout-seconds` | long | `60` | Bound on cold-start provisioning; a stuck provisioner crashes the boot rather than hanging it. |

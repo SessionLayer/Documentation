@@ -468,8 +468,11 @@ If you run [HA](../admin-guides/high-availability.md):
   a sidecar can substitute its own TLS-capable `CoordinationBackend`
   implementation instead. See
   [High availability](../admin-guides/high-availability.md).
-- Set the shared `sessionlayer.oidc.state-hmac-key` on every Control Plane
-  instance so logins begun on one instance complete on another.
+- Give every Control Plane instance the same
+  `sessionlayer.ca.local.kek-base64`: the OIDC state key is derived from it,
+  so logins begun on one instance complete on another. If you set
+  `sessionlayer.oidc.state-hmac-key` instead, set the same value, at least 32
+  bytes, on every instance.
 - The synchronous-replication requirement from step 2 is doubly load-bearing
   here.
 

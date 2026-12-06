@@ -9,7 +9,7 @@ implied or optional-but-undocumented.
 | Component | Default | Protocol | Who connects | Moved by |
 |---|---|---|---|---|
 | Control Plane REST API | `8080` | HTTP (terminate TLS in front) | Browsers via the Dashboard, admins, automation | `server.port` (Spring) |
-| Control Plane gRPC | `9090` | gRPC over mutual TLS 1.3 | Gateways and Agents | `sessionlayer.mtls.server.port` |
+| Control Plane gRPC | `9443` | gRPC over mutual TLS 1.3 | Gateways and Agents | `sessionlayer.mtls.server.port` |
 | Gateway SSH front door | off (empty) | SSH | Stock `ssh`/`sftp`/`scp` clients | `ssh.listen_addr` (typically `0.0.0.0:22`, or a high port behind a Service/LB) |
 | Gateway agent transport | off (empty); dev `9444` | WebSocket over mutual TLS 1.3 | Agents dialing out; peer Gateways for the byte relay | `ssh.agent.listen_addr` |
 | Gateway readiness | off (empty) | HTTP (`GET /readyz`) | Load balancer / orchestrator probes | `ha.drain.readyz_addr` |
@@ -21,11 +21,8 @@ implied or optional-but-undocumented.
 | NATS TLS sidecar (production HA) | `127.0.0.1:4222` by convention | NATS (plaintext, loopback) | the co-located Gateway only | `ha.coordination.url`; the sidecar's own config |
 | OTel collector (optional) | `4317` (OTLP gRPC); Prometheus exporter `9464` | gRPC / HTTP | All three components export; Prometheus scrapes | `OTEL_EXPORTER_OTLP_ENDPOINT`; collector config |
 
-> **Note:** the Control Plane binds its gRPC plane on `9090` by default, while the Gateway's
-> `cp_mtls_endpoint` and the Agent's `--cp-endpoint` default to port `9443`, which the deployment
-> examples expose. Make them agree in your deployment: either set
-> `sessionlayer.mtls.server.port=9443` (or map a Service port `9443` onto the container's `9090`),
-> or point the Gateway and Agent endpoints at `9090` explicitly.
+The Control Plane's gRPC listener, the Gateway's `cp_mtls_endpoint` and the Agent's
+`--cp-endpoint` all default to `9443`. If you move the listener, move both endpoints with it.
 
 ## Dials (who talks to whom)
 
@@ -61,7 +58,7 @@ implied or optional-but-undocumented.
   admin/recovery network.
 - The Gateway accepts SSH from users and the agent transport from Agents/peer Gateways; it dials
   the Control Plane, nodes, the object store, and (in HA with NATS) the signal bus.
-- The Control Plane accepts REST (`8080`) and gRPC (`9090` default) only; it dials Postgres, the
+- The Control Plane accepts REST (`8080`) and gRPC (`9443`) only; it dials Postgres, the
   object store, and your IdP, plus Azure Key Vault or AWS KMS if you have adopted either for a CA
   ([Certificate authorities](../admin-guides/certificate-authorities.md)). HashiCorp Vault remains
   an unimplemented seam the Control Plane never dials. Restrict its egress to exactly those (see

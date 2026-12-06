@@ -121,11 +121,15 @@ spring.flyway.placeholders.cpRuntimePassword=<runtime-password>
 spring.r2dbc.url=r2dbc:postgresql://db.example.com:5432/sessionlayer
 spring.r2dbc.username=cp_runtime
 spring.r2dbc.password=<runtime-password>
-
-# The mTLS gRPC plane Gateways and Agents dial. The built-in default is 9090;
-# 9443 is what their endpoint defaults expect. See "The two network surfaces".
-sessionlayer.mtls.server.port=9443
 ```
+
+The Control Plane refuses to start while any of the three database passwords
+is one this project publishes: the shipped `cp_runtime` and `sessionlayer`
+defaults, or a deploy example's `REPLACE-ME-…` placeholder. The comparison
+ignores case and surrounding blanks, and runs before the first migration, so
+the runtime role never gets a published password. Only
+`sessionlayer.ca.local.allow-dev-kek=true`, which marks a development
+deployment, lifts the check.
 
 > **Warning:** the runtime password placeholder is applied only on the first
 > migration and must be alphanumeric (it is substituted into an
@@ -185,15 +189,10 @@ docker run -d --name sessionlayer-controlplane \
   -e SPRING_FLYWAY_PASSWORD=<owner-password> \
   -e SPRING_FLYWAY_PLACEHOLDERS_CPRUNTIMEPASSWORD=<runtime-password> \
   -e SESSIONLAYER_CA_LOCAL_KEK_BASE64=<your-kek> \
-  -e SESSIONLAYER_MTLS_SERVER_PORT=9443 \
   --read-only --tmpfs /tmp:rw,exec,nosuid,size=256m \
   -p 8080:8080 -p 9443:9443 \
   "ghcr.io/sessionlayer/controlplane@$DIGEST"
 ```
-
-The image's `EXPOSE` line names `9443`, but nothing in it sets the port, so
-the environment variable above is what actually moves the listener off the
-built-in `9090`. Drop it and the published `9443` reaches nothing.
 
 > **Note:** `--tmpfs /tmp` alone defaults to `noexec`, which blocks Netty's
 > native epoll transport from unpacking its library there; the process still
@@ -235,7 +234,7 @@ The values that decide whether the install is a safe one:
 
 | Value | Default | Why it decides |
 |---|---|---|
-| `secrets.existingSecret` | `""` | Names the Secret carrying the two database passwords, the CA key-encryption key, the OIDC client secret and state HMAC key, and the object-store credentials. Rendering fails without it, naming every key. |
+| `secrets.existingSecret` | `""` | Names the Secret carrying the two database passwords, the CA key-encryption key, the OIDC client secret, and the object-store credentials. The OIDC state HMAC key is optional: unset, it is derived from the key-encryption key. Rendering fails without it, naming every key. |
 | `recording.worm.endpoint` | `""` | Required. The application's own default points at a development object store with a well-known credential. |
 | `image.digest` | `""` | Wins over `image.tag`. Pin the digest you verified above. |
 | `networkPolicy.enabled` | `true` | Default-deny in both directions. `wormCidrs` and `oidcCidrs` start empty, so egress to your object store and IdP is denied until you name the ranges. |
@@ -359,13 +358,13 @@ encoder ships inside its jar.
 > at every startup while it is on. Scope the CIDR to the one workstation doing
 > the install, and turn it off at the end of this section.
 
-**Reach the Control Plane directly for the steps below, not through your
-ingress.** The escape hatch matches `allowed-cidrs` against the address the
-request actually arrives from. A request that has passed through an L7 proxy
-presents its forwarded address in unresolved form, which the filter reads as
-no address at all, so it is refused whatever you put in the list. Port-forward
-to the pod, or use the service address inside the cluster. Put that address in
-`allowed-cidrs`, not the load balancer's.
+**Reach the Control Plane directly for the steps below, or list your ingress
+in `sessionlayer.web.trusted-proxies` first.** The escape hatch matches
+`allowed-cidrs` against the client address. Through a proxy that is not in
+`trusted-proxies`, that address is the proxy's own, so the request is refused
+unless the proxy's address is in the list, which would open the hatch to
+everyone behind it. Port-forward to the pod, or use the service address inside
+the cluster, and put that address in `allowed-cidrs`, not the load balancer's.
 
 This matters more than it looks: the refusal is a plain `401`, identical to a
 wrong password, on the one step where you hold no other credential. An
@@ -486,38 +485,41 @@ redistributing it before a rotation drains.
 | Listener | Default | Who connects |
 |---|---|---|
 | REST API + OIDC pages | `:8080` (`server.port`) | admins, users, the Dashboard, machine clients |
-| mTLS gRPC plane | `:9090` built-in default, moved to `:9443` by `sessionlayer.mtls.server.port` | Gateways and Agents only |
+| mTLS gRPC plane | `:9443` (`sessionlayer.mtls.server.port`) | Gateways and Agents only |
 
-The built-in gRPC default is `9090`, and the Gateway's `cp_mtls_endpoint` and
-the Agent's `--cp-endpoint` default to `9443`, so one side has to move. This
-page and the shipped Kubernetes manifest and systemd environment file all move
-the Control Plane, by setting `sessionlayer.mtls.server.port=9443`. Either
-port works as long as every side agrees; set it explicitly wherever you run
-the process, because the container image does not set it for you. See
+The Gateway's `cp_mtls_endpoint` and the Agent's `--cp-endpoint` default to
+the same `9443`, and the image `EXPOSE`s it, so nothing needs to move it. If
+you change the port, change every Gateway and Agent endpoint with it. See
 [Ports](../reference/ports.md) for the complete matrix.
 
 Run the REST surface behind your TLS-terminating L7 load balancer, on HTTPS
-only. `server.forward-headers-strategy=framework` is set, so the Control Plane
-rebuilds each request's scheme, host and port from the proxy's `X-Forwarded-*`
-headers, which is what keeps OIDC redirect URIs and issuer URLs correct behind
-TLS termination. Configure the proxy to strip client-supplied forwarding
-headers and insert its own.
+only, and list the balancer's addresses in
+`sessionlayer.web.trusted-proxies`:
 
-> **Warning:** that setting does not give the Control Plane a usable client
-> address. The forwarded address it parses is an unresolved one, and every
-> control keyed on the client IP treats unresolved as absent: the Basic escape
-> hatch refuses, and the authentication rate limiter puts everyone behind the
-> proxy in one bucket. Inserting the true address in the proxy does not change
-> this, which is why the per-source limit below has to live at the proxy.
+```properties
+# The proxies in front of :8080 whose X-Forwarded-For is believed (CIDRs).
+sessionlayer.web.trusted-proxies=10.0.12.0/28
+```
 
-Rate-limit the authentication endpoints at that proxy, **per source IP**. The
-per-source part is the whole point: a limit of, say, 10 requests per minute per
-address bounds what any one client can spend on `/v1/auth/verify`,
-`/v1/oauth2/token` and `/v1/auth/backchannel-logout`. A single *global* cap at
-the ingress is not a weaker version of this, it is worse than nothing here,
-because it adds a second shared allowance that one caller can exhaust for
-everyone. Size the per-source limit for your busiest legitimate client, not for
-the average one.
+Replace `10.0.12.0/28` with the range your proxies connect from. From a peer
+in that list, the Control Plane takes the client address from
+`X-Forwarded-For`, read right to left past the trusted hops, and the request's
+scheme, host and port from `X-Forwarded-Proto`, `X-Forwarded-Host` and
+`X-Forwarded-Port`, which keeps OIDC redirect URIs and issuer URLs correct
+behind TLS termination. From any other peer it drops every forwarding header
+unread, so a client cannot choose its own address by sending one. The client
+address keys the authentication rate limits, the Basic escape hatch, the
+device-flow source correlation and the audit `sourceIp`.
+
+> **Warning:** with the list empty, the default, every client behind the
+> balancer is keyed by the balancer's address and shares one set of
+> rate-limit buckets, so one caller can spend the allowance on
+> `/v1/auth/verify`, `/v1/oauth2/token` and `/v1/auth/backchannel-logout` for
+> everyone. Any peer inside the list can name any client address, so list only
+> the proxies themselves, never a whole pod network.
+
+The Control Plane logs which proxies it trusts at startup. A list entry that
+is not a CIDR, or is shorter than `/8` (IPv4) or `/32` (IPv6), fails startup.
 
 The gRPC plane needs no external load-balancer TLS: the Control Plane mints
 its own server certificate from the internal mTLS CA at runtime. Set
@@ -583,9 +585,9 @@ nc -zv localhost 9443
 Connection to localhost (127.0.0.1) 9443 port [tcp/*] succeeded!
 ```
 
-A refused connection here with a healthy REST surface is the port mismatch
-described above: the built-in default is `9090` and nothing in the image moves
-it.
+A refused connection here with a healthy REST surface means the gRPC listener
+is not on `9443`: check `sessionlayer.mtls.server.port` and
+`sessionlayer.mtls.server.enabled`.
 
 ## Next
 
