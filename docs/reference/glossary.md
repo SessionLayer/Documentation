@@ -41,7 +41,7 @@ in context; every other page uses them consistently.
 | outer leg | The client↔Gateway half of a session: the connection your `ssh` command makes. |
 | pin | An authentication shortcut binding a public-key fingerprint to an identity (optionally a source CIDR and principals) for a bounded time, so repeat connections skip the browser. |
 | platform RBAC | Who may administer SessionLayer itself: roles built from the closed platform-permission vocabulary, bound to users or groups, optionally scoped. |
-| policy epoch | A counter identifying the policy state a decision was made under; stamped into the decision context so stale decisions are distinguishable after policy changes. |
+| policy epoch | A field of the decision context reserved for the policy state a decision was made under. In 1.0 it is always `0`: policy changes take effect through `decision_ttl` re-validation and the pushed lock set. |
 | presence | The Control-Plane-recorded fact of which Gateway currently owns a node's agent control channel, heartbeated continuously. Sessions landing elsewhere are relayed to the owner; stale presence reads as "node offline" (fail closed). |
 | principal | The Linux login a session runs as on the node (for example `deploy`). Granted by policy, stamped into the session certificate. |
 | quarantine | An operator action isolating a node: expressed as a lock on the node, so it blocks new sessions and kills or drains existing ones, fail-closed. |

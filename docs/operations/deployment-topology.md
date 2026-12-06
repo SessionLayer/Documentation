@@ -114,6 +114,10 @@ directions: a missing or malformed header from a trusted CIDR is rejected, and
 so is a connection from a peer outside it. Without it, every session's source
 IP is the balancer's, and source-IP policy stops meaning anything.
 
+A PROXY v2 header with the `LOCAL` command, which balancers send for their own
+health checks, carries no client address. The Gateway then takes the source to
+be the balancer itself, and source-IP rules see the balancer's address.
+
 ## Agentless and agent nodes
 
 Per node, one of two connection directions. This is independent of the other

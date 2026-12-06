@@ -86,9 +86,10 @@ node-local, platform-independent second audit trail. See
 ## Enroll an agentless node
 
 Register the node's name, dial address, and a mandatory host-identity
-anchor. The anchor is either a host certificate signed by the platform's
-[host CA](certificate-authorities.md) (primary) or the node's exact host
-public key (fallback). Fetch the host key over a channel you already trust
+anchor: the node's exact host public key, pinned. A host certificate signed by
+the platform's [host CA](certificate-authorities.md) is accepted when you
+register one, but 1.0 does not issue node host certificates, so the pinned key
+is the usual anchor. Neither path trusts on first use. Fetch the host key over a channel you already trust
 (your existing config management, or the node's console), for example the
 contents of `/etc/ssh/ssh_host_ecdsa_key.pub` on the node.
 

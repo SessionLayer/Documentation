@@ -62,8 +62,9 @@ one that does not, the object is accepted and enforces nothing
 | HashiCorp Vault (optional) | 1.18+ with the SSH secrets engine | a production CA backend (`/ssh/sign`); an integration seam in this build, no shipped signer |
 | NATS (HA mode only) | 2.10 | coordination signaling, never session bytes |
 
-Single-instance mode needs Postgres only; everything else on this list is
-either optional or tied to a capability you enable. Versions are what the
+Single-instance mode needs Postgres and an S3-compatible object-lock store,
+because recording is mandatory; everything else on this list is either optional
+or tied to a capability you enable. Versions are what the
 platform is developed and continuously tested against.
 
 > **Warning:** `local`, protected by a real key-encryption key, is a

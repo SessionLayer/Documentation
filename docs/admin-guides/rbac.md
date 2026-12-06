@@ -291,13 +291,16 @@ open:
 | `shell` | yes (when a rule omits `capabilities`) | interactive shell |
 | `exec` | yes (when omitted) | single commands |
 | `sftp` | no | SFTP subsystem |
-| `scp` | no | legacy `scp` over exec |
+| `scp` | no | modern `scp`, which runs over the SFTP subsystem: an alias that admits SFTP. Legacy `scp -O` runs over exec and needs `exec`. |
 | `port_forward_local` | no | local port-forward (`ssh -L`); see below |
 | `port_forward_remote` | no | remote port-forward (`ssh -R`); see below |
 | `agent_forward` | no | never admitted, by design; see below |
 | `x11` | no | X11 forwarding (`ssh -X`/`-Y`); see below |
 
-A rule that omits `capabilities` grants `shell` and `exec` only. For `shell`,
+A rule that omits `capabilities` grants `shell` and `exec` only.
+Capabilities come from allow rules only. There is no per-capability deny: a
+deny rule that matches refuses the whole connection, whatever capabilities it
+lists. For `shell`,
 `exec`, `sftp`, and `scp`, a withheld capability produces a clear
 channel-level refusal, not a generic denial: by then the user is already
 authorized, so there is nothing to hide. A refused forward or X11 request

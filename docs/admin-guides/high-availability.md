@@ -1,8 +1,9 @@
 # High availability
 
-SessionLayer runs in two modes: single-instance (the default: one process,
-Postgres the only external dependency) and HA (multiple Control Planes and
-Gateways, opt-in). This guide explains what HA adds, how routing and
+SessionLayer runs in two modes: single-instance (the default: one Control
+Plane process and one Gateway process, coordinating in process; the external
+dependencies are Postgres and an S3-compatible object-lock store, because
+recording is mandatory) and HA (multiple Control Planes and Gateways, opt-in). This guide explains what HA adds, how routing and
 failover actually behave, how to drain a Gateway gracefully, and what
 surviving an instance loss does and does not mean.
 
@@ -18,7 +19,9 @@ sections entirely; they only exist in HA mode.
 - [ ] An L4 load balancer for the Gateways speaking PROXY protocol v2, and
       an L7 balancer for the Control Planes.
 - [ ] Agents configured with two or more Gateway endpoints in distinct
-      failure domains ([Nodes](nodes.md)).
+      failure domains, and with `--min-control-channels 2`
+      ([Nodes](nodes.md)). Nothing enforces the second channel: at the
+      default of `1` an Agent warns only when every channel is lost.
 
 ## What lives where
 
@@ -34,7 +37,9 @@ Three mechanisms, deliberately non-overlapping:
   party that dials.
 - Direct Gateway↔Gateway connections: the session bytes. Established per
   session by the owner, to the ingress address carried in the signal. No standing mesh, no
-  service discovery.
+  service discovery. An owning Gateway carries at most 8 relayed sessions to
+  one node at a time, a fixed limit; past it the relay is refused and the
+  session denied.
 
 > **Note:** session bytes never traverse the coordination bus. The bus
 > carries routing signals only; the
