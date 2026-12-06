@@ -29,8 +29,11 @@ Check what is running before you start:
 
 ```bash
 curl -s https://cp.example.com/v1/version        # CP version and supported protocol range
-sessionlayer-agent --version                      # Agent version and wire-protocol range
+sessionlayer-gateway --version-json               # Gateway version, gRPC and wire-protocol ranges
+sessionlayer-agent --version-json                 # Agent version, gRPC and wire-protocol ranges
 ```
+
+Both `--version-json` outputs have the shape of the `GET /v1/version` body.
 
 ## Recommended rollout order
 
@@ -55,7 +58,13 @@ This order keeps every hop inside the N-1 window at every moment, and means
 each layer's server side is never older than its clients' maximum.
 
 Container deployments upgrade by moving `image.digest` and rolling the
-workload, which is the same order. The verifier does not run on that path:
+workload, which is the same order. The Gateway chart's update strategy is
+`Recreate`, because the identity store's exclusive lock on the data directory
+keeps a surge pod from starting beside the old one, so each Gateway is out of
+rotation from its old pod's drain until the new pod is ready; keep a second
+Gateway serving while one rolls. The Agent chart keeps each identity in a
+`hostPath` on the node, so a DaemonSet image change keeps the identity rather
+than re-joining. The verifier does not run on that path:
 `sessionlayer-agent update` checks a candidate binary, and a DaemonSet image
 change replaces the whole container without one. Verifying the image digest
 before you pin it is the equivalent control, and it has to be a deliberate

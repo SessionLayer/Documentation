@@ -118,17 +118,18 @@ that stops at the log line.
 ## The Agent
 
 The Agent is outbound-only and exposes no inbound endpoint at all, by
-design. Its signals are its exit codes (3 means clone detected, 4 means
-repair needed, 2 means self-verification refused, all of which should page,
-see the [Agent runbook](agent-runbook.md)), its `SECURITY`/`REPAIR-NEEDED`
+design. Its signals are its exit codes (3 means clone detected and 4 means
+repair needed, both of which should page; 1 is every other failure, see the
+[Agent runbook](agent-runbook.md)), its `SECURITY`/`REPAIR-NEEDED`
 log lines, and its OTel spans when export is enabled.
 
 Ship the Agent exit-code alert rules (above) with every fleet. They cover
-exit 3, exit 4, and a sustained exit-1 loop. Exit 2 has no shipped rule, so
-add one: copy the `AgentPossibleCloneDetected` rule, match `== 2`, and page
-on it. That code is the verify-before-run refusal, which means the Agent
-declined to run a binary it could not verify. On a
-DaemonSet, kubelet accepts only `restartPolicy: Always`, so the container
+exit 3, exit 4, and a sustained exit-1 loop. A `run --verify-self` refusal
+exits 1, not 2: under systemd the unit restarts and fails again until the
+binary or its bundles are replaced, so if a refused binary must page, alert on
+the error line `self-verification failed - refusing to run`. Exit 2 comes only
+from `verify` and `update` (and from a usage error), which your rollout
+pipeline runs, so check it there. On a DaemonSet, kubelet accepts only `restartPolicy: Always`, so the container
 keeps looping no matter what it exits with, and codes 3 and 4 are otherwise
 invisible outside `kubectl describe pod`'s last-terminated state. Alerting
 on the exit code, not the restart, is the only way to see them; the rules

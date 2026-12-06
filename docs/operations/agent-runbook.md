@@ -8,11 +8,13 @@ codes, structured logs, and, optionally, OpenTelemetry spans.
 
 | Code | Meaning | Response |
 |---|---|---|
-| 0 | clean shutdown (SIGTERM/SIGINT) or `--once` completed | none |
-| 1 | startup failure (config, enroll, persist, or terminal startup-renew) | check logs, usually transient CP or disk. A restart is fine |
-| 2 | verify refused, the binary is not a verified SessionLayer release (`verify` / `update` / `--verify-self`) | do not run or install it, fail closed. See [Supply chain](../security/supply-chain.md) |
+| 0 | clean shutdown (SIGTERM/SIGINT) or `--once` completed; `verify` printed `VERIFIED`; `update` installed | none |
+| 1 | any other failure: bad configuration, an unreadable file, a transient CP error, or `run --verify-self` refusing this binary | check logs, usually transient CP or disk. A restart is fine once the cause is fixed. A `--verify-self` refusal keeps failing until the binary or its bundles are replaced |
+| 2 | `verify` / `update` refused the binary, which is not a verified SessionLayer release; a usage error (an unknown, missing or malformed flag) also exits 2 | do not run or install it, fail closed. See [Supply chain](../security/supply-chain.md) |
 | 3 | generation mismatch, a possible credential clone; the CP auto-locked the identity | security incident, see below. Do not auto-restart into a loop |
 | 4 | repair needed, the identity is locked, its certificate is unknown or rotated, or its generation is stale | re-provision through the join-token API, see below |
+
+`sessionlayer-agent --help` prints the same list.
 
 Codes 3 and 4 are reachable from any identity RPC that can return them, not
 only a mid-loop renewal: a fresh enrollment refusal (for example, the node is
@@ -30,7 +32,10 @@ locked) and a startup renewal both classify the same way.
 
 Two live copies of the credential forked the generation counter, a clone, or
 a crash landed in the narrow persist window (below). Either way the CP
-auto-locked the identity, with no auto-clear.
+auto-locked the identity, with no auto-clear. The Agent exits 3 whether it
+saw the fork itself or the CP refused its renewal as a generation mismatch;
+the second logs `SECURITY: the Control Plane refused the renewal as a
+generation mismatch`.
 
 1. Determine clone vs. crash: is there a second Agent process, or a copy of
    the data directory (`/var/lib/sessionlayer-agent/identity.json`),
@@ -67,6 +72,20 @@ the anchors this Agent last stored. Operational rule: CP CA rotation must
 keep the old issuer valid for server certificates until the whole fleet has
 renewed.
 
+## Renew the identity now
+
+SIGHUP makes a running Agent renew its identity at once instead of at its
+next scheduled renewal, for example after a change on the CP side or to prove
+the renewal path end to end. It reloads nothing else.
+
+```bash
+sudo systemctl kill -s HUP sessionlayer-agent
+```
+
+The Agent logs `SIGHUP: renewing the mTLS identity now`, then the renewal's
+own outcome. A terminal refusal exits 3 or 4 exactly as a scheduled renewal
+would.
+
 ## Symptom: the CP sees a renewal storm from one node
 
 A short certificate TTL combined with a large skew backdate, or a CP clock
@@ -84,7 +103,7 @@ The Agent takes no config file, only CLI flags:
 | `--gateway-endpoint` (repeatable) | none | `wss://` only. Omit to run identity-only. Pass it twice or more for HA: the Agent holds one control channel per endpoint concurrently and does not mesh |
 | `--gateway-failure-domain` (repeatable) | the endpoint's host | a rack/AZ label, zipped positionally with `--gateway-endpoint`. With two or more endpoints they must span two or more domains |
 | `--min-control-channels` | 1 | the degrade-warn threshold. The default means single-instance: only the all-lost signal fires. An HA operator sets 2 or more, so a drop from 2 to 1 also warns |
-| `--gateway-server-name` (repeatable) | `gateway` | the enrolled name whose serverAuth SAN the Agent verifies for the corresponding endpoint, zipped positionally. Give each real Gateway its own name, or one name to apply to all |
+| `--gateway-server-name` (repeatable) | required with `--gateway-endpoint` | the enrolled name whose serverAuth SAN the Agent verifies for the corresponding endpoint, zipped positionally. Give each real Gateway its own name, or one name to apply to all. There is no default |
 | `--splice-addr` | `127.0.0.1:22` | the node's local `sshd`. Validated as loopback at startup; the Agent refuses to boot otherwise (see below) |
 | `--max-concurrent-splices` | 32 | a dial-back beyond the cap is refused, never queued. Shared across all control channels |
 | `--drain-deadline-secs` | 30 | how long live splices may finish after the Agent stops taking new work |
@@ -110,6 +129,16 @@ Gateway signals over its own channel, so the dial-back endpoint always
 matches the arriving channel. A Gateway that names a different Gateway's
 endpoint is refused before anything is dialled, so a compromised Gateway
 cannot task the Agent into connecting to another one.
+
+The endpoint a Gateway names is its `ssh.agent.advertise_url`, so that URL
+must name the same endpoint as the Agent's `--gateway-endpoint` for it. The
+host compares case-insensitively and a missing port means 443. When they
+differ, every dial-back is refused: the Agent logs `refusing a dial-back whose
+endpoint is not this control channel's Gateway (affinity)` and the Gateway
+logs `reason=agent_refused_or_local_dial_failed`. For the same reason one
+endpoint is one Gateway: several Gateways behind one load-balanced name are
+not supported, because a dial-back token is valid only at the Gateway that
+issued it.
 
 ## Symptom: control channel reconnects in a loop (node flaps offline)
 
@@ -202,10 +231,13 @@ status, seccomp syscall count, and the egress allow-list.
 - Non-root, always. The container runs uid 65532, and the binary refuses
   euid 0: a root Agent could read the node's host key and impersonate the
   node.
-- The data directory must be node-local. The single-writer lock is `flock`,
-  unreliable on network filesystems; never put
+- The data directory must be node-local and survive a restart. The
+  single-writer lock is `flock`, unreliable on network filesystems; never put
   `/var/lib/sessionlayer-agent` on NFS. Owned by the agent user; the
-  manifest is written `0600`.
+  manifest is written `0600`. The systemd unit's `StateDirectory=` provides
+  it; the Helm chart uses a `hostPath` you create on each node with
+  `install -d -o 65532 -g 65532 -m 0700 /var/lib/sessionlayer-agent`
+  ([Install the Agent](../installation/agent.md)).
 - Shutdown grace of at least about 40 s plus buffer
   (`terminationGracePeriodSeconds` / `TimeoutStopSec`): a SIGTERM during an
   in-flight renewal waits for the persist to finish. A mid-renew SIGKILL is
