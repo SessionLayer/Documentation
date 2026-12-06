@@ -272,33 +272,62 @@ curl -sf --connect-to seaweedfs:8333:127.0.0.1:8333 "$URL" -o recording.slrec
 head -c 6 recording.slrec; echo
 ```
 
-`SLREC1` is a sealed object, not a terminal transcript. This is the
+`SLREC2` is a sealed object, not a terminal transcript. This is the
 crown-jewel property: the recording is encrypted to the customer recording
 key, and the platform stores only the public half. Nobody with Control Plane
-access, object-store access, or a platform admin role can read it. Decrypt it
-yourself with the private half (the seed left the demo key on a dedicated
-volume that only the decrypt tool mounts; the decryptor is a small offline
-tool shipped with this example). Build it first: `docker compose run` prints
-build progress on stdout, which would land in `session.cast` and corrupt it.
+access, object-store access, or a platform admin role can read it.
+
+Decrypting proves that an object is well formed, not that your Gateway wrote
+it: anyone holding the public half can seal an object that decrypts cleanly.
+What authenticates the recording is the Control Plane's record of it, which
+holds the object's size and SHA-256 digest, written once when the Gateway
+finalized it. Save the record next to the object:
+
+```bash
+curl -s "http://127.0.0.1:8080/v1/recordings/$REC" \
+  -H "Authorization: Bearer $TOKEN" -o recording.record.json
+```
+
+Decrypt the object yourself with the private half. The seed left the demo key
+on a dedicated volume that only the decrypt tool mounts; the decryptor is a
+small offline tool shipped with this example. Build it first:
+`docker compose run` prints build progress on stdout, which would land in
+`session.cast` and corrupt it.
 
 ```bash
 docker compose build decrypt
-docker compose run --rm -T decrypt recording.slrec > session.cast
+docker compose run --rm -T decrypt --record recording.record.json recording.slrec > session.cast
 head -2 session.cast
 ```
 
+The tool checks the object's size and digest against the record before it
+decrypts anything, then checks every frame, and prints its verdicts on
+standard error:
+
 ```text
-{"height":24,"timestamp":1785177491,"version":2,"width":80}
+object:       recording.slrec, 2774 bytes, kid 4f0c…, frame_pt_max 16384
+record:       recording.record.json, operator-supplied, checked under slrec2-anchor/1
+structure:    COMPLETE: 1 data frame, 2537 payload bytes, 9 records, chain head sha256:…
+authenticity: ANCHORED: the object matches the record's sizeBytes and contentDigest
+result:       COMPLETE and AUTHENTICATED against the operator-supplied Control Plane record
+{"height":24,"sessionlayer":{"recording_id":"…","session_id":"…"},"timestamp":1785177491,"version":2,"width":80}
 [0.293425996,"i","echo hello from $(hostname); id -un"]
 ```
 
-That is a standard [asciicast v2](https://docs.asciinema.org/manual/asciicast/v2/)
-file: a header line, then timestamped output and keystroke events. Play it
-with any asciinema-compatible player. For a quick look, render only the
-terminal output:
+Exit status `0` means exactly that result: a complete recording, authenticated
+against the record. Every other outcome exits non-zero, and the tool writes
+the recording only when it is complete or truncated and agrees with the
+record. [Session recording](../admin-guides/session-recording.md) lists the
+exit statuses.
+
+`session.cast` is a standard
+[asciicast v2](https://docs.asciinema.org/manual/asciicast/v2/) file: a
+header line, then timestamped output and keystroke events. Play it with any
+asciinema-compatible player. For a quick look, render only the terminal
+output, with its control sequences removed:
 
 ```bash
-docker compose run --rm -T decrypt --text recording.slrec
+docker compose run --rm -T decrypt --record recording.record.json --text recording.slrec
 ```
 
 There is your session, `hello from web-01`, recovered from a
@@ -311,7 +340,7 @@ browser, and the key never leaves it.
 
 ```bash
 docker compose down -v
-rm -f recording.slrec session.cast
+rm -f recording.slrec recording.record.json session.cast
 ```
 
 `down -v` removes the database, the recordings, and the demo keys; the built
