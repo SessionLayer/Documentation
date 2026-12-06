@@ -313,13 +313,13 @@ decrypts anything, then checks every frame, and prints its verdicts on
 standard error:
 
 ```text
-object:       recording.slrec, 2774 bytes, kid 4f0c…, frame_pt_max 16384
+object:       recording.slrec, 560 bytes, kid e8d2…, frame_pt_max 16384
 record:       recording.record.json, operator-supplied, checked under slrec2-anchor/1
-structure:    COMPLETE: 1 data frame, 2537 payload bytes, 9 records, chain head sha256:…
+structure:    COMPLETE: 1 data frame, 308 payload bytes, 4 records, chain head sha256:…
 authenticity: ANCHORED: the object matches the record's sizeBytes and contentDigest
 result:       COMPLETE and AUTHENTICATED against the operator-supplied Control Plane record
-{"height":24,"sessionlayer":{"recording_id":"…","session_id":"…"},"timestamp":1785177491,"version":2,"width":80}
-[0.293425996,"i","echo hello from $(hostname); id -un"]
+{"height":24,"sessionlayer":{"recording_id":"…","session_id":"…"},"timestamp":1796600105,"version":2,"width":80}
+[0.074405772,"i","echo hello from $(hostname); id -un"]
 ```
 
 Exit status `0` means exactly that result: a complete recording, authenticated
