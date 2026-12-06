@@ -39,25 +39,50 @@ regardless of credential validity.
 A user with no credential runs `ssh`. The Gateway presents a
 keyboard-interactive prompt carrying a verification URL and a short user
 code; the user opens the URL in any browser (on any device, nothing calls
-back to the SSH client's machine), signs in at the IdP, and confirms the
-code. While the browser step is in flight, the Gateway keeps the SSH
-connection alive with heartbeat prompts so stock clients don't time out.
+back to the SSH client's machine). The browser step has three parts, and
+only the last one decides anything:
 
-Two properties matter for your threat model:
+1. The page at `/v1/auth/verify` asks for the code. A link that carries it
+   (`?user_code=`) only fills the form in: it starts no sign-in and approves
+   nothing.
+2. Submitting the code starts the sign-in at the IdP, bound to that browser
+   by a cookie.
+3. Back from the IdP, the page asks "Approve SSH login from {ip} with code
+   {code}?". It shows the signed-in identity, the SSH client's address and
+   the browser's address, and warns when the two are on different networks.
+   The user chooses **Approve** or **Deny**. Deny refuses the SSH login.
+
+While the browser step is in flight, the Gateway keeps the SSH connection
+alive with heartbeat prompts so stock clients don't time out.
+
+Three properties matter for your threat model:
 
 - The verification page is served by the Control Plane as a full
   authorization-code + PKCE OIDC relying party, with `state`, `nonce`, and
   PKCE, restoring the replay protections a raw device grant lacks.
+- The decision is a same-origin form post that needs a single-use token from
+  the confirmation page and the binding cookie of the browser that signed
+  in, within five minutes of the sign-in. A cross-site page, or a callback
+  replayed in another browser, cannot approve.
 - The approving browser's source context is recorded and correlated against
-  the SSH source IP in the audit trail.
+  the SSH source IP in the audit trail. The `device.approve` event records
+  the decision, `approve` or `deny`.
+
+The verification page must be opened at the origin of
+`sessionlayer.oidc.redirect-uri`, which is the URL the Gateway prints; a code
+submitted from another host name is refused with a message naming the right
+URL.
 
 > **Warning:** device-flow phishing (an attacker initiates a flow and lures a
 > victim into approving it) is an inherent residual of the OAuth device grant.
-> This is why device flow is fallback-only. Strict *enforcement* of the
-> approver-IP ↔ SSH-IP match is available but off by default (an exact match
-> over-denies NAT and mobile approvers); enable it where your population
-> allows, train users to check that the code they confirm matches the one in
-> their terminal, and prefer certificate/key methods as the daily path.
+> This is why device flow is fallback-only. The confirmation page narrows it
+> but cannot close it: a victim who reads past the warning and chooses
+> **Approve** on an attacker's code still approves it. Strict *enforcement* of
+> the approver-IP ↔ SSH-IP match (`sessionlayer.oidc.device.enforce-source-match`)
+> is available but off by default (an exact match over-denies NAT and mobile
+> approvers); enable it where your population allows, train users to choose
+> **Deny** for any code they did not start themselves, and prefer
+> certificate/key methods as the daily path.
 
 ID tokens are validated strictly (signature against the IdP's JWKS with an
 algorithm allow-list, `iss`, `aud`, `nonce`, expiry), and group claims map to
@@ -85,6 +110,17 @@ Pins are an authentication shortcut only:
 Admins can list and revoke pins, and pins are revoked automatically on
 offboarding, on a lock, and on OIDC back-channel logout where the IdP
 supports it.
+
+Back-channel logout is EXPERIMENTAL in 1.0. The IdP posts a `logout_token`
+to `/v1/auth/backchannel-logout`, and the Control Plane revokes every pin of
+the identity the token names. The token is validated like an ID token
+(signature, issuer, audience, expiry), must carry the back-channel logout
+event and a `jti`, and must not carry a `nonce`. Each `jti` is accepted once:
+a replayed token is answered `400` and revokes nothing, so a captured logout
+token cannot later revoke pins issued after it. The identity is named by the
+same rule as a sign-in, never by `sub`. Most IdPs put only `sub` and `sid` in
+a logout token, so under the default `identity-claim=email` a logout usually
+names no one and is answered `400`, which the IdP records as a failed logout.
 
 List every live pin, or narrow to one identity with the optional `identity`
 parameter. Both calls need `user:manage`:

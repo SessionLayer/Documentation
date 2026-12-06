@@ -143,11 +143,15 @@ Original severity high; accepted with the precondition.
 An attacker can initiate an OIDC device flow and social-engineer a victim
 into approving it, a property of the device grant itself, industry-wide.
 SessionLayer's posture: device flow is fallback-only (certificates and keys
-are primary), the verification page is a full PKCE relying party, the
-approving browser's source context is correlated and audited, and strict
-approver-IP enforcement exists but defaults off (exact matching over-denies
-NAT/mobile users). Your lever: enable enforcement where your population
-allows; train the code-matching habit.
+are primary), the verification page is a full PKCE relying party, a link
+carrying the code only pre-fills the code form, and nothing is approved until
+the signed-in user chooses Approve on a page that shows the SSH client's
+address and warns when it is not the browser's network. The approving
+browser's source context is correlated and audited, and strict approver-IP
+enforcement exists but defaults off (exact matching over-denies NAT/mobile
+users). A victim who reads past that page and approves an attacker's code
+still approves it. Your lever: enable enforcement where your population
+allows; train users to deny any code they did not start.
 
 ### Tamper evidence is hash-chain + WORM, not an external anchor
 
@@ -316,7 +320,7 @@ as how stale this page might be.
 | CP | info | outer-leg user-certificate verification supports ECDSA user CAs only |
 | CP | info | the resolved identity/groups/source IP in an authorization request are asserted by the mTLS-authenticated Gateway, part of the Tier-0 trust, not an independent check |
 | CP | info | a documented set of deliberate OIDC/OAuth deviations (for example, `at_hash` unvalidated because the access token is discarded) |
-| GW | low | the recording cipher binds each frame's index but not the total count, so trailing-frame truncation of a stolen ciphertext decrypts cleanly; the CP-held whole-object digest and WORM catch it on the record of truth |
+| GW | low | a recording is sealed to the customer key with HPKE base mode, which has no sender authentication, so anyone holding the customer public key can produce a well-formed SLREC2 object that decrypts cleanly. A recording is authentic only when its bytes match the `contentDigest` the Control Plane recorded at finalize, write-once and audit-chained; the Dashboard player and the offline decryptor report an object they cannot match as not authenticated ([Session recording](../admin-guides/session-recording.md)) |
 | GW | med | break-glass offline codes and tokens transit the Gateway heap in non-zeroized copies (unlike recorder and inner-key material, which is scrubbed); coredumps-off and no-swap are the compensating controls |
 | GW | med | a datastore substitution that serves a successfully-read but empty lock snapshot on reconnect would shrink a Gateway's deny-set; the feed's epoch signal is advisory, not authoritative. The snapshot replace stores the incoming epoch without comparing it and clears the map with no empty-snapshot guard; losing the feed is the opposite case and retains the deny-set. Exploiting it means substituting the datastore behind an mTLS-authenticated feed, from inside the Tier-0 boundary |
 | GW | med (practically low) | the `rsa` crate remains in the lockfile as an uncompiled optional dependency (RUSTSEC-2023-0071 scanner noise; never built into the binary) |
@@ -331,8 +335,6 @@ as how stale this page might be.
 | GW | info | the signed decision context does carry a gateway id, but the Gateway never checks it against its own identity, so what actually binds a decision to the Gateway that asked for it is the mTLS channel rather than the signature |
 | Agent, GW | low | the sandbox residuals described above (Landlock degrade, OTLP threads, `ioctl`/`clone3` breadth) |
 | Agent | low | the Agent verifies its own binary and then executes it, so a file swapped in between the two is not caught. Inherent to any check-then-use on a writable path, and the residual that survives after the install path's own verify-then-swap window was closed. An attacker who can write the install directory could replace the binary outright, so own that directory root-only and keep it non-writable by the agent user |
-| Agent | low | the `SHA256SUMS` file published with a release is not itself signed and is not covered by the release provenance, so it carries no integrity guarantee of its own and anyone able to write to the repository could replace it. Checking a download against it proves only that the two agree. The real guarantee is the separately signed binary and SBOM, so verify those signatures rather than relying on the checksum file ([supply chain](supply-chain.md)) |
-| Agent | low | released artifacts embed a version string that can disagree with the tag they were published under, so `--version` may not match the release you fetched. Security-neutral, because signature verification keys off the signed tag and never the embedded string, but you cannot tell that from the mismatch alone |
 | Agent | low | release transparency via Rekor signed timestamp only, no Merkle inclusion proof (fails closed if the timestamp is absent) |
 | Agent | info | independent rebuilds must match documented preconditions (pinned toolchain, `protoc` version); some build inputs are not pinned by the workflow itself |
 

@@ -25,7 +25,7 @@ in context; every other page uses them consistently.
 | generation counter | A monotonic counter inside each Gateway/Agent mTLS identity, bumped on every renewal. A stale clone renewing with an old generation is detected and the identity is locked. |
 | governance mode | The default WORM flavor: retention protects recordings, but a specifically privileged, audited role may erase one (the escape hatch for legal erasure duties). Contrast with compliance mode. |
 | grant expiry | The moment a session's permission ends: the minimum of the matching rule or grant TTL, policy ceilings, and the identity's credential lifetime. Configurable behavior decides what happens to a live session at expiry; new privileged channels always stop. |
-| hash chain | Each audit event and recording frame carries a hash of its predecessor, so truncation or tampering is detectable by re-walking the chain. |
+| hash chain | Each audit event carries a hash of its predecessor, and a recording's payload records are chained the same way, with the head sealed in the recording's final frame and held by the Control Plane. Truncation or tampering is detectable by re-walking the chain. |
 | host CA | The certificate authority that signs node host certificates, letting clients and Gateways verify hosts with no trust-on-first-use prompts. |
 | idle timeout | How long a session may sit inactive before teardown. The Gateway has a static bound; a per-identity policy value tightens it (never loosens) via the signed decision context. |
 | inner leg | The Gateway↔node half of a session (an SSH client connection or a spliced agent stream). The user-facing half is the outer leg. |
@@ -50,7 +50,7 @@ in context; every other page uses them consistently.
 | service account | A first-class machine identity for the API: defined once, issued rotatable credentials, authenticated at the token endpoint with `private_key_jwt` or (discouraged) a static `client_secret`. |
 | session | One recorded SSH connection through a Gateway: authenticated, authorized against policy, certificate-issued, bridged, recorded, and audited end to end. |
 | session CA | The certificate authority that signs the short-lived per-session certificate the Gateway presents to the node. Nodes trust it via one `TrustedUserCAKeys` line. |
-| SLREC1 | The recording seal format: each recording is encrypted with a fresh data key sealed to the customer recording key (ECIES P-256), so only the key holder can decrypt. |
+| SLREC2 | The 1.0 recording container format, specified in `contracts/recording/slrec-v2.md` in the Contracts repository. The payload is encrypted in AES-256-GCM frames under a fresh data key, which is sealed to the customer recording key with HPKE (P-256), so only the key holder can decrypt. An authenticated final frame closes the object, so a cut-off object reads as incomplete. The 0.0.x releases wrote `SLREC1`, which 1.0 readers refuse. |
 | standing access | The access model backed by a durable data-plane rule: no request or approval, only policy that persists until changed. |
 | Tier-0 | The platform's fully-trusted component class: the Gateway (the one process that sees session plaintext) and the certificate authorities. Zero trust relocates trust here rather than eliminating it; Tier-0 is why the [hardening checklist](../security/hardening.md) exists. |
 | user CA | The certificate authority that signs user SSH certificates, letting users authenticate to the Gateway with short-lived certificates instead of long-lived keys. |

@@ -3,7 +3,8 @@
 Everything security-relevant lands in one correlated, append-only audit stream: SSH-session events
 and web/admin events side by side, hash-chained for tamper evidence, searchable through the
 [API](api.md) and the Dashboard. This page catalogs the event record, the search dimensions, and
-every event kind the Control Plane emits, derived from source.
+every event kind the Control Plane emits. The catalog follows `contracts/audit/actions.md` in the
+Contracts repository, the closed list of `action` values.
 
 ## The event record
 
@@ -57,20 +58,24 @@ to a running component ([Disaster recovery](../operations/disaster-recovery.md))
 
 | Action | Emitted when |
 |---|---|
-| `gateway.enroll` | A Gateway enrolled with a bootstrap token and received its mTLS identity. |
-| `gateway.renew` | A Gateway renewed its identity certificate. |
+| `gateway.enroll` | A Gateway enrolled with an enrollment token and received its mTLS identity. |
+| `gateway.renew` | A Gateway renewed its identity certificate. A denial carries its reason in the detail; `fingerprint_mismatch` is the one to alert on. |
 | `gateway.renew.generation_mismatch` | A Gateway renewal presented a stale generation counter (clone signal). |
 | `gateway.server_cert.issue` | The Gateway's agent-facing TLS server certificate was issued. |
 | `gateway.host_cert.sign` | The Gateway's outer SSH host certificate was signed (ProxyJump mode). |
+| `gateway.remove` | An operator removed an enrolled Gateway that owned no node presence and had no open sessions, freeing its name. |
+| `gateway.remove_forced` | An operator removed a Gateway that still owned node presence or open sessions. Kept apart from `gateway.remove`, so "who took a live Gateway down" is one search. |
+| `gateway_enrollment_token.issue` | A Gateway enrollment token was issued. |
+| `gateway_enrollment_token.revoke` | An unconsumed Gateway enrollment token was revoked. |
 | `agent.enroll` | An Agent joined and received its mTLS identity. |
-| `agent.renew` | An Agent renewed its identity certificate. |
+| `agent.renew` | An Agent renewed its identity certificate. A denial carries its reason in the detail. |
 | `agent.renew.generation_mismatch` | An Agent renewal presented a stale generation counter (clone signal). |
-| `agent.identity.clone_detected` | Clone detection fired and the identity was auto-locked. |
+| `agent.identity.clone_detected` | Clone detection fired and the identity was locked. Not cleared automatically. |
 | `agent.revoke` | An Agent credential was revoked (node removal). |
-| `join_token.issue` | A join token was issued. |
+| `join_token.issue` | An Agent join token was issued. |
 | `join_token.revoke` | An unconsumed join token was revoked. |
 | `bootstrap.provision` | The config-named first admin was provisioned at startup. |
-| `bootstrap.claim` | The printed-once bootstrap credential was claimed. |
+| `bootstrap.claim` | Someone presented the printed-once bootstrap credential; the outcome says whether the claim succeeded. |
 
 ### Authentication
 
@@ -85,8 +90,8 @@ to a running component ([Disaster recovery](../operations/disaster-recovery.md))
 | `pin.resolve` | A pinned key authenticated an SSH connection. |
 | `pin.revoke` | A pin was revoked. |
 | `usercert.resolve` | A user SSH certificate was presented and resolved. |
-| `machine.token.issue` | A machine consumer exchanged a credential for a bearer token. |
-| `machine.credential.issue` | A service-account credential was issued. |
+| `machine.token.issue` | A machine consumer asked the token endpoint for a bearer token. A refusal is `denied` with actor `unauthenticated`; the `client_id` the caller presented is in the detail as `claimed_client_id`. |
+| `machine.credential.issue` | A service-account credential was issued. The detail records the credential type, its expiry (`not_after`), and whether it was issued non-expiring (`non_expiring`). |
 | `machine.credential.revoke` | A service-account credential was revoked. |
 
 ### Authorization and sessions
@@ -98,6 +103,7 @@ to a running component ([Disaster recovery](../operations/disaster-recovery.md))
 | `session.sign` | A session certificate was signed for an allowed connection. |
 | `session.end` | A session ended (with its end reason in the detail). |
 | `session.terminate` | An operator terminated a session. |
+| `session_lease.release` | An operator released a session-concurrency lease, freeing the slot it held. |
 
 ### JIT access
 
@@ -135,6 +141,7 @@ to a running component ([Disaster recovery](../operations/disaster-recovery.md))
 | `node.quarantine` | A node was quarantined (a lock, deny wins). |
 | `node.quarantine.release` | A quarantine was lifted. |
 | `node.remove` | A node was deregistered (agent credential revoked). |
+| `node.host_anchors.replace` | An operator replaced the host keys or host CA the Gateway trusts for a node. An alert candidate: it changes which host identity is accepted. |
 
 ### Recordings
 
@@ -145,22 +152,56 @@ to a running component ([Disaster recovery](../operations/disaster-recovery.md))
 | `recording.finalize` | The recording was finalized (hash-chain head sealed). |
 | `recording.replay` | An admin was issued a replay signed URL. Access to recordings is itself audited. |
 | `recording.export` | An admin was issued an export signed URL. |
-| `recording.legal_hold` | A legal hold was placed or released. |
+| `recording.legal_hold` | A legal hold was placed or released, on the recording and in the object store. |
 | `recording.delete` | A governance delete erased the encrypted object. |
 | `recording.prune` | Retention pruned an expired recording. |
+| `recording.reap` | A recording no Gateway will finalize was marked `failed`: its session ended without a finalize, or its Gateway stopped holding the session. Outcome `failure`, actor `system:recording-reaper`; the detail's `reason` is `session_ended_without_finalize` or `session_lost`. |
 
 ### In-session channel activity (lands at finalize)
 
 The Gateway reports per-channel audit facts with the recording finalization,
 so these events land when the session ends, not live: `occurredAt` is the
-batch's arrival, not the moment the channel opened. All three are metadata
+batch's arrival, not the moment the channel opened. All of them are metadata
 only; content is never captured.
+
+One `sftp.<operation>` event per decoded file-transfer operation, with path, direction, size and
+a content SHA-256 in the detail, never the content itself. The set of operations is closed:
 
 | Action | Emitted when |
 |---|---|
-| `sftp.<operation>` | One per decoded file-transfer operation (`sftp.write`, `sftp.read`, `sftp.rename`, …): path, direction, size, and a content SHA-256 in the detail; never the content itself. |
-| `port_forward.closed` | One per admitted port-forward tunnel: `capability` (`port_forward_local` or `port_forward_remote`), `direction`, `target` (`host:port`), `bytes_in`, `bytes_out`, and `duration_seconds` in the detail; never the forwarded bytes. |
-| `x11_forward.closed` | One per admitted X11 tunnel: same detail shape, minus `target` (X11 has no client-supplied one). |
+| `sftp.open` | A file was opened and closed with no data transferred. |
+| `sftp.opendir` | A directory was opened. |
+| `sftp.read` | File content was downloaded. |
+| `sftp.write` | File content was uploaded. |
+| `sftp.close` | A handle was closed. |
+| `sftp.rename` | A path was renamed. |
+| `sftp.remove` | A file was removed. |
+| `sftp.mkdir` | A directory was created. |
+| `sftp.rmdir` | A directory was removed. |
+| `sftp.setstat` | Attributes were set by path. |
+| `sftp.fsetstat` | Attributes were set by handle. |
+| `sftp.realpath` | A path was resolved. |
+| `sftp.stat` | A path was examined. |
+| `sftp.lstat` | A path was examined without following a symlink. |
+| `sftp.readdir` | A directory was listed. |
+| `sftp.symlink` | A symlink was created. |
+| `sftp.put` | A file was uploaded over legacy `scp`. |
+| `sftp.get` | A file was downloaded over legacy `scp`. |
+| `sftp.unknown` | The Gateway reported an operation outside this list. |
+
+> **Note:** when the Gateway loses track of the SFTP stream on a channel, it reports one
+> `audit_incomplete` marker, and the operations after it on that channel are not in the audit
+> stream. The recording still has the bytes. The Control Plane stores that marker as
+> `sftp.unknown` with an empty path, so treat an `sftp.unknown` as a possible gap in the file
+> audit for that session.
+
+One `.closed` event per admitted tunnel:
+
+| Action | Emitted when |
+|---|---|
+| `port_forward.closed` | A port-forward tunnel closed: `capability` (`port_forward_local` or `port_forward_remote`), `direction`, `target` (`host:port`), `bytes_in`, `bytes_out`, and `duration_seconds` in the detail; never the forwarded bytes. |
+| `x11_forward.closed` | An X11 tunnel closed: same detail shape, minus `target` (X11 has no client-supplied one). |
+| `tunnel.unknown` | The Gateway reported a tunnel with an unrecognised capability. |
 
 Each tunnel gets exactly one `.closed` event, deliberately not an
 `.opened`/`.closed` pair: the batch arrives at finalize, and a synthesized
@@ -175,12 +216,18 @@ Every config write is audited with before/after state in the detail. The pattern
 `<resource>.create`, `<resource>.update`, `<resource>.delete`, and every prefix is
 underscored regardless of how its URL path is spelled: `rule`, `role`, `role_binding`,
 `ca` (plus `ca.rotate`), `service_account`, `node_policy`, `capability_def`, `jit_policy`,
-`breakglass_policy`, `session_limit_policy`.
+`session_limit_policy`. A break-glass policy has no update operation, so it has
+`breakglass_policy.create` and `breakglass_policy.delete` only.
 
 The operator settings are a singleton, so they have an update and nothing else:
-`operator_settings.update`. It covers the retention windows, the WORM mode, and the
-session-limit defaults alike; the customer recording key is a separate sub-resource
-and does not appear here.
+`operator_settings.update`. It covers the retention windows, the WORM mode, the OTP lifetime,
+and the session-limit defaults alike. The customer recording key is a separate sub-resource
+with its own two events:
+
+| Action | Emitted when |
+|---|---|
+| `operator_settings.recording_key.provision` | The customer recording key was set for the first time. |
+| `operator_settings.recording_key.rotate` | The customer recording key was replaced. Recordings sealed under the old key stay readable only with the old private key. |
 
 > **Note:** `action` is matched exactly and is not validated, so a prefix that is
 > spelled with a hyphen (`session-limit-policy.update`) returns an empty page rather
@@ -190,6 +237,11 @@ and does not appear here.
 
 Reading the audit stream is itself an event: `audit.search` and `audit.get`, with the query
 dimensions in the detail.
+
+### Reserved
+
+`audit.checkpoint` is reserved for a signed checkpoint of the audit chain written to external
+storage. The Control Plane does not write it.
 
 ## Where events go
 

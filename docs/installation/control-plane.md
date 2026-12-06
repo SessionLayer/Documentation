@@ -253,7 +253,9 @@ ready until it and both bootstrap runners have finished, so the readiness probe
 is what gates traffic on the migration. `probes.startup.failureThreshold` of 60
 allows five minutes for it, which also covers a second replica waiting out
 Flyway's database-level lock during a rolling update. Lowering it is how a slow
-first migration becomes a restart loop.
+first migration becomes a restart loop. After startup, readiness also requires
+the database to answer and the gRPC listener to be serving, so a replica that
+loses either leaves the Service while liveness stays up.
 
 The chart's own `README.md` documents every value.
 [Deploy with Helm](helm.md) covers what all four charts have in common, and
@@ -278,6 +280,9 @@ mid-migration. Running two replicas through a rolling update can run Flyway
 from two pods at once; this is safe by construction, since Flyway takes a
 Postgres-level lock before migrating, so the second pod's Flyway blocks, then
 finds nothing left to apply.
+
+Readiness also covers the database connection and the gRPC listener, as in the
+chart.
 
 Its `image:` line names the release tag. Replace it with the digest you
 verified before applying, for the same reason the chart takes one.
@@ -572,6 +577,15 @@ until Flyway and both startup runners (CA provisioning, first-admin bootstrap)
 have finished, so a `DOWN` here during a first boot usually means migrations
 are still running rather than that something failed. Give it the full startup
 budget before investigating.
+
+Readiness is the group `readinessState,r2dbc,grpcMtls`: the startup state, a
+live database connection, and the gRPC listener, which is out of service before
+it binds and from the moment shutdown starts draining it. Liveness is
+`livenessState` only, so a database outage takes every replica out of rotation
+without restarting any of them. The WORM store's `worm` indicator counts toward
+`/actuator/health`, for alerting, but not toward readiness: the store is shared,
+so an outage would take every replica out at once. If your object store is local
+to each replica, add `worm` to `management.endpoint.health.group.readiness.include`.
 
 Confirm the gRPC plane is listening too:
 
