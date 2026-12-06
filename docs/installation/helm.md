@@ -5,16 +5,28 @@ Each component ships its own chart, inside its own repository, under
 roll independently, and one release object spanning all of them would couple
 every upgrade to every other.
 
-| Component | Chart | Repository |
+| Component | Published chart | Source |
 |---|---|---|
-| Control Plane | `deploy/helm/sessionlayer-controlplane` | [SessionLayer/ControlPlane](https://github.com/SessionLayer/ControlPlane) |
-| Gateway | `deploy/helm/sessionlayer-gateway` | [SessionLayer/Gateway](https://github.com/SessionLayer/Gateway) |
-| Agent | `deploy/helm/sessionlayer-agent` | [SessionLayer/Agent](https://github.com/SessionLayer/Agent) |
-| Dashboard | `deploy/helm/sessionlayer-dashboard` | [SessionLayer/Dashboard](https://github.com/SessionLayer/Dashboard) |
+| Control Plane | `oci://ghcr.io/sessionlayer/charts/sessionlayer-controlplane` | `deploy/helm/sessionlayer-controlplane` in [SessionLayer/ControlPlane](https://github.com/SessionLayer/ControlPlane) |
+| Gateway | `oci://ghcr.io/sessionlayer/charts/sessionlayer-gateway` | `deploy/helm/sessionlayer-gateway` in [SessionLayer/Gateway](https://github.com/SessionLayer/Gateway) |
+| Agent | `oci://ghcr.io/sessionlayer/charts/sessionlayer-agent` | `deploy/helm/sessionlayer-agent` in [SessionLayer/Agent](https://github.com/SessionLayer/Agent) |
+| Dashboard | `oci://ghcr.io/sessionlayer/charts/sessionlayer-dashboard` | `deploy/helm/sessionlayer-dashboard` in [SessionLayer/Dashboard](https://github.com/SessionLayer/Dashboard) |
 
-No chart repository is published. Install from a checkout of the component's
-repository at the tag you are deploying, or run `helm package` on it and host
-the tarball wherever your cluster's tooling reads charts from.
+Every release pushes its chart to `oci://ghcr.io/sessionlayer/charts/<chart>`
+and signs it with the release workflow's identity. The chart version is the
+release version without the `v` (`1.0.0`). Verify the chart's signature before
+you install it ([Supply chain](../security/supply-chain.md) shows how), then
+install that version, for example:
+
+```bash
+helm install gateway oci://ghcr.io/sessionlayer/charts/sessionlayer-gateway \
+  --version 1.0.0 -f values.yaml
+```
+
+The commands on this page install from a checkout of the repository at the
+release tag (`deploy/helm/<chart>`), which holds the same chart. To install the
+published one instead, replace the path with the OCI reference and add
+`--version`.
 
 ## How far these charts are verified
 

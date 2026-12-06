@@ -104,11 +104,12 @@ the two differ, the API's set is the one a call must satisfy; [API reference](ap
 | JIT state | `jit_request.state` | `REQUESTED`, `PENDING_APPROVAL`, `APPROVED`, `DENIED`, `EXPIRED`, `ACTIVE`, `REVOKED` | `REQUESTED` |
 | identity status | `agent_identity.status`, `gateway_identity.status` | `active`, `locked`, `revoked` | `active` |
 | credential status | `service_account_credential.status` | `active`, `revoked` | `active` |
-| join method | `agent_identity.join_method`, `gateway_identity.join_method`, `join_token.join_method` | `token`, `oidc`, `mtls` | none |
+| Agent join method | `agent_identity.join_method`, `join_token.join_method` | `token`, `oidc`, `mtls` | none |
+| Gateway join method | `gateway_identity.join_method` | `token` | none |
 | SA auth method | `service_account.auth_method`, `service_account_credential.credential_type` | `private_key_jwt`, `client_secret` | `private_key_jwt` |
 | CA kind | `ca_config.ca_kind` | `user`, `session`, `host`, `mtls` | none |
 | CA backend | `ca_config.backend`, `operator_settings.default_ca_backend` | `local`, `aws_kms`, `azure_keyvault`, `vault` | `local` on `operator_settings`, none on `ca_config` |
-| CA algorithm | `ca_config.algorithm` | `ecdsa-p256`, `ecdsa-p384`, `ecdsa-p521`, `ed25519`, `rsa-2048`, `rsa-4096` | `ecdsa-p256` |
+| CA algorithm | `ca_config.algorithm` | `ecdsa-p256`, `ecdsa-p384`, `ecdsa-p521` | `ecdsa-p256` |
 | CA rotation state | `ca_config.rotation_state` | `incoming`, `active`, `outgoing`, `expired` | `active` |
 | CA key location | `ca_key_material.key_location` | `local_kek`, `external` | `local_kek` |
 | capability | element of every capability set, and `capability_def.name` | `shell`, `exec`, `sftp`, `scp`, `port_forward_local`, `port_forward_remote`, `agent_forward`, `x11` | `shell`,`exec` on `dp_rule` and `session_signing_token`; empty elsewhere |
@@ -119,9 +120,9 @@ the two differ, the API's set is the one a call must satisfy; [API reference](ap
 | WORM mode | `recording_ref.worm_mode`, `operator_settings.default_worm_mode` | `compliance`, `governance` | none on `recording_ref` (nullable), `governance` on `operator_settings` |
 | recording status | `recording_ref.status` | `recording`, `finalized`, `truncated`, `failed` | `recording` |
 | recording format | `recording_ref.format` | `asciicast-v2` | `asciicast-v2` |
+| recording container | `recording_ref.container_format` | `slrec2` | `slrec2` |
 | recording delete mode | `recording_ref.delete_mode` | `retention`, `governance` | none (nullable) |
-| recording seal algorithm | `operator_settings.recording_key_seal_algorithm` | `ecies_p256`, `rsa_oaep_sha256` | `ecies_p256` |
-| break-glass auth path | `breakglass_policy.auth_path` | `fido2`, `offline_code` | `fido2` |
+| recording seal algorithm | `operator_settings.recording_key_seal_algorithm` | `ecies_p256` | `ecies_p256` |
 | break-glass review | `breakglass_activation.review_status` | `pending`, `reviewed` | `pending` |
 | device-flow status | `device_flow.status` | `pending`, `authorized`, `denied`, `expired` | `pending` |
 | login status | `oidc_login.status` | `pending`, `completed`, `failed`, `expired` | `pending` |
@@ -134,24 +135,15 @@ session-end write rather than lose a row of documentation. The Control Plane wri
 (a lock tore the session down), `error`, `truncated` (the recording did not seal cleanly) and
 `gateway_removed`.
 
-Three stored sets are wider than what the API accepts or the platform can use, and each difference is
-deliberate:
+One stored set is deliberately wider than what the platform can use. `ca_config.backend` stores all
+four values, and `local`, `aws_kms` and `azure_keyvault` sign. `vault` is a seam whose classes
+consume an interface nothing in this build implements, so the write path refuses it with a `422` and
+the signer path fails closed on it, both asking one shared predicate rather than two lists that
+could drift.
 
-- `ca_config.backend`. All four values store, and `local`, `aws_kms` and `azure_keyvault` sign.
-  `vault` is a seam whose classes consume an interface nothing in this build implements, so the
-  write path refuses it with a `422` and the signer path fails closed on it, both asking one shared
-  predicate rather than two lists that could drift. The CHECK keeps all four because a deployment
-  may already hold a `vault` row.
-- `ca_config.algorithm`. Only the three ECDSA curves can be assembled into a signer, so
-  `POST`/`PUT /v1/cas` rejects `ed25519`, `rsa-2048` and `rsa-4096` with a `422`, and rejects a curve
-  the chosen backend cannot produce with a `422` as well. All six stay in the CHECK, and in the
-  contract's `CaAlgorithm` enum, so a row an upgraded deployment already holds still reads back.
-  That row is what `GET /v1/cas/{caKind}/public-key` returns a `409` for: the export will not emit an
-  OpenSSH line for an algorithm that has no OpenSSH key type.
-- `operator_settings.recording_key_seal_algorithm`. The Gateway seals with ECIES on P-256 and nothing
-  else, so `PUT /v1/operator-settings/recording-customer-key` accepts only `ecies_p256` and refuses
-  `rsa_oaep_sha256` with a `422`. A key stored under the other value would refuse every session at
-  the first recording, so the refusal happens at the write, where the error can still name the cause.
+`ca_config.algorithm` and `operator_settings.recording_key_seal_algorithm` admit only what the
+platform can use: the three ECDSA curves, of which every backend other than `local` produces only
+`ecdsa-p256`, and `ecies_p256`.
 
 `platform_role.permissions` carries a CHECK admitting exactly the platform-permission vocabulary, 21
 names listed once in the [API reference](api.md#closed-vocabularies). One separation in that
@@ -220,7 +212,7 @@ Operator-authored desired state. Every row carries `origin`, except `policy_epoc
 | `config.ca_config` | Per-CA (user / session / host / mtls) backend + key reference (never private material) + algorithm. A kind may have several rows during a rotation overlap; one is `active`. |
 | `config.capability_def` | The requestable-capability catalog; `name` is CHECK-constrained to the capability set. |
 | `config.jit_policy` | What is JIT-requestable, its capability ceiling, `max_ttl_seconds`, and the 0-3-level approval chain. |
-| `config.breakglass_policy` | Break-glass config: recording-strict, alert target, review requirement, auth path. |
+| `config.breakglass_policy` | A named record each break-glass activation references. It holds no settings: break-glass behaviour (strict recording, mandatory review, both authentication paths) is fixed. |
 | `config.service_account` | Machine-consumer definition. Issued credentials are runtime. |
 | `config.session_limit_policy` | Per-identity overrides of `max_concurrent_sessions` / `max_session_seconds` / `idle_timeout_seconds`. Cluster defaults live in `operator_settings`. |
 | `config.policy_epoch` | Singleton (`singleton boolean UNIQUE CHECK (singleton = true)`) monotonic epoch. The application bumps it on a config change; a decision snapshots it into `ssh_session` and `audit_event`. |
@@ -231,8 +223,8 @@ half of the customer key:
 
 - `recording_customer_public_key bytea`: DER SubjectPublicKeyInfo. Nullable; NULL makes
   `BeginRecording` fail closed, because recording is mandatory.
-- `recording_key_seal_algorithm text NOT NULL DEFAULT 'ecies_p256'`. Generate a P-256 keypair; an
-  RSA one is a `422`, per the note under [Enums](#enums).
+- `recording_key_seal_algorithm text NOT NULL DEFAULT 'ecies_p256'`, the only value its CHECK
+  admits. Generate a P-256 keypair; any other key is a `422`.
 - `recording_key_ref text`: persisted into `recording_ref.encryption_key_ref`; defaults to
   `customer-recording-key` when unset.
 - `recording_retention_days int NOT NULL DEFAULT 365`, floored at 1 by its CHECK.

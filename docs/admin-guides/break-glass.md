@@ -121,11 +121,14 @@ emergency is never queued behind a concurrency cap.
 
 ## The break-glass policy
 
-`POST /v1/breakglass-policies` configures the behavior knobs: `alertTarget`
-(where the high-priority alert goes), `recordingStrict`, `reviewRequired`,
-and the preferred `authPath`. The default alert transport is a loud audit
-event plus an ERROR log. Wire `alertTarget` into your paging pipeline via
-your [SIEM forwarder](audit.md) so a 3am activation actually wakes someone.
+A break-glass policy (`POST /v1/breakglass-policies`) is only a name that
+activations reference. It has no settings, because break-glass behaviour is
+fixed: strict recording, a mandatory review of every activation, and both the
+FIDO2 key and the offline-code paths always available. Every use raises a
+`breakglass.authenticated` audit event and logs an ERROR line starting
+`SECURITY: break-glass credential authenticated`. Route that audit action to
+your paging pipeline through your [SIEM forwarder](audit.md) so a 3am
+activation actually wakes someone.
 
 ## Review every activation
 

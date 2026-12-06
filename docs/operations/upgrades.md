@@ -9,12 +9,16 @@ the compatibility rules, a recommended rollout order, and the rollback story.
 
 | Contract | Current version | Negotiated? |
 |---|---|---|
-| Control Plane to Gateway gRPC | 1.1 (window 1.0-1.1) | yes, at connect |
-| Agent to Gateway wire protocol | 1.0 | yes, at connect |
+| Control Plane gRPC (Gateway; Agent enroll and renew) | 1.1 (window 1.1–1.1) | yes, at connect |
+| Agent to Gateway wire protocol | 1.0 (window 1.0–1.0) | yes, at connect |
 | REST API | URI-versioned `/v1` | no, clients select the path |
 
 The platform commits to an N-1 window: a component at minor version N still
-speaks to peers one minor back. Version resolution picks the highest common
+speaks to peers one minor back. The window never reaches below the GA
+baselines, gRPC 1.1 and wire 1.0, so it starts at 1.1 for gRPC: today every
+component speaks exactly gRPC 1.1 and wire 1.0, and the window first admits an
+older peer when a protocol moves to its next minor. gRPC 1.0 was the pre-mTLS
+surface and is retired. Version resolution picks the highest common
 version deterministically; peers with no common version fail closed with a
 typed rejection, never a silent downgrade, never a guess. Minor versions are
 strictly additive; breaking changes require a major bump and go through
