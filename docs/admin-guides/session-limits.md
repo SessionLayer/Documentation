@@ -106,9 +106,9 @@ down with end reason `idle_timeout`.
 Break-glass is exempt from the concurrency cap and from per-identity
 policies. An emergency session is never refused because an on-call operator
 already has three windows open; [break-glass](break-glass.md) is gated by its
-own alarms, review, and lock supremacy instead. It still ends at the cluster
-default max session duration, like every other session, and gets no
-per-identity idle timeout (the Gateway's own idle bound still applies).
+own alarms, review, and lock supremacy instead. It still gets the cluster
+default max session duration and the cluster default idle timeout, like every
+other session, so an emergency session stays bounded.
 
 ## What bounds a session's duration
 
