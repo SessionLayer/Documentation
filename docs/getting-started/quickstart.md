@@ -102,11 +102,15 @@ admin, and the bootstrap self-disables. Fish it out and claim it:
 until docker compose logs controlplane | grep -q "FIRST-ADMIN BOOTSTRAP CREDENTIAL"; do sleep 2; done
 BOOT_CRED=$(docker compose logs controlplane | sed -n 's/.*FIRST-ADMIN BOOTSTRAP CREDENTIAL (shown once): \([A-Za-z0-9_-]*\).*/\1/p' | head -1)
 curl -s http://127.0.0.1:8080/v1/bootstrap/claim -H 'Content-Type: application/json' \
-  -d "{\"credential\":\"$BOOT_CRED\",\"subject\":\"quickstart-admin\"}"
+  -d "{\"credential\":\"$BOOT_CRED\",\"subject\":\"sa:quickstart-admin\"}"
 ```
 
-You should see `{"status":"provisioned"}`. `quickstart-admin` is now
-platform admin, the claim is audited, and this endpoint is dead from here on.
+You should see `{"status":"provisioned"}`. The subject is the identity you
+will call the API as: the seeded `quickstart-admin` service account, whose
+principal is `sa:quickstart-admin` (see
+[How identities are named](../admin-guides/authentication.md#how-identities-are-named)).
+It is now platform admin, the claim is audited, and this endpoint is dead from
+here on.
 
 > **Warning:** the credential is printed once and only its hash is stored. In
 > a real install, claim it immediately and treat the log line as a secret.
