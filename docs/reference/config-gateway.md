@@ -78,9 +78,16 @@ certificate TTL has elapsed, jittered to de-synchronize a fleet.
 |---|---|---|---|
 | `ssh.listen_addr` | string | empty (disabled) | TCP listen address (`host:port`) for the outer SSH server. Behind a load balancer, bind `0.0.0.0:22` and set `ssh.proxy.lb_cidrs`. |
 | `ssh.host_key_path` | path | empty | Persisted OpenSSH host key (ed25519). Empty generates an ephemeral key at startup, fine for tests; fix it in production to avoid client host-key churn. |
-| `ssh.login_grace_secs` | int (s) | `300` | Login grace covering the whole outer handshake, including a slow OIDC device flow. Must exceed `ssh.device_flow.poll_timeout_secs`. |
-| `ssh.handshake_timeout_secs` | int (s) | `10` | Bound on reading the PROXY v2 header before the SSH banner, so a stalling peer cannot hold an accept slot. |
-| `ssh.max_connections` | int | `512` | Cap on concurrently handshaking connections; over the cap is dropped at accept. |
+| `ssh.handshake_timeout_secs` | int (s) | `10` | Time from accept to the end of key exchange: the PROXY v2 header, the SSH version exchange and key exchange. A peer that has not finished, or that trickles bytes, is disconnected. Must be below `ssh.login_grace_secs`. |
+| `ssh.login_grace_secs` | int (s) | `120` | Time from accept to successful authentication, for every method until an OIDC device flow starts. |
+| `ssh.device_flow_login_grace_secs` | int (s) | `300` | Time from accept to successful authentication once an OIDC device flow has started. At least `ssh.login_grace_secs`; must exceed `ssh.device_flow.poll_timeout_secs`. |
+| `ssh.max_connections` | int | `512` | Cap on concurrent outer-leg connections, authenticated or not; over the cap is dropped at accept. |
+| `ssh.max_startups.begin` | int | `64` | Unauthenticated connections at which random early drop starts (OpenSSH `MaxStartups` semantics). |
+| `ssh.max_startups.rate` | int (%) | `30` | Drop probability at `begin`, rising linearly to 100 at `full`. |
+| `ssh.max_startups.full` | int | `256` | Unauthenticated connections at which every new one is dropped. Must be below `ssh.max_connections`, so connections without a credential never take every slot. |
+| `ssh.per_source_max_startups` | int | `10` | Cap on unauthenticated connections from one source netblock (the real client address, after any PROXY header); the excess is dropped before the banner. On by default. An automation host or office NAT that opens many handshakes at once may need it raised. |
+| `ssh.per_source_netblock_size.ipv4` | int (prefix) | `32` | IPv4 prefix length that groups sources for `per_source_max_startups`. |
+| `ssh.per_source_netblock_size.ipv6` | int (prefix) | `64` | IPv6 prefix length that groups sources; `/64` because one subscriber usually holds a whole `/64`. |
 | `ssh.max_auth_attempts` | int | `6` | Per-connection cap on credential-resolution attempts (each is one Control Plane RPC). After the cap the connection is hard-rejected. |
 | `ssh.source_ip_allowlist` | list of CIDR | empty (allow all) | Global source-IP gate, evaluated at TCP accept against the real client IP, before any SSH banner. Non-empty drops any source outside it. |
 | `ssh.target_separator` | char | `%` | The username-encoding separator (`login%node`). |
@@ -105,7 +112,7 @@ certificate TTL has elapsed, jittered to de-synchronize a fleet.
 | Key | Type | Default | Effect |
 |---|---|---|---|
 | `ssh.device_flow.heartbeat_interval_secs` | int (s) | `10` | Keepalive cadence toward the SSH client while polling (below stock-client idle timeouts). |
-| `ssh.device_flow.poll_timeout_secs` | int (s) | `180` | Overall device-flow deadline; on expiry the user gets "authentication timed out, please reconnect". Must be below `ssh.login_grace_secs`. |
+| `ssh.device_flow.poll_timeout_secs` | int (s) | `180` | Overall device-flow deadline; on expiry the user gets "authentication timed out, please reconnect". Must be below `ssh.device_flow_login_grace_secs`. |
 
 ### Node-facing leg (`ssh.inner`)
 
