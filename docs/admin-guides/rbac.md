@@ -66,7 +66,76 @@ the field: an unbounded grant is never inferred from silence.
 A rule matches an identity if it is listed in `identities`, if any of the
 identity's IdP groups appears in `groups`, or if `all` is `true`. An absent
 or empty identity selector selects no one. A grant must name a subject
-population, so a half-written rule can never widen access.
+population, so a half-written rule can never widen access. What "the
+identity's IdP groups" means on an SSH connect is the subject of the next
+section.
+
+### Where an identity's groups come from
+
+The Control Plane keeps its own record of each identity's IdP groups, the
+group snapshot, and matches every `groups` selector against it. The Gateway
+never supplies groups: whatever an SSH connect presents (a certificate, a
+pin, an OTP, a device-flow login), the groups come from the snapshot.
+
+The snapshot is captured from a validated ID token at every OIDC sign-in the
+CP sees: the sign-in that approves a device-flow login, a sign-in on the
+CP's own page at `/v1/auth/verify`, and the Dashboard's sign-in, which
+reaches the CP as a REST bearer. Each capture records the groups, when the
+IdP asserted them (the token's `iat`) and where it was captured. An older
+token never replaces a newer assertion.
+
+> **Warning:** configure your IdP to put the groups claim
+> (`sessionlayer.oidc.groups-claim`, default `groups`) in every token it
+> issues to SessionLayer's client, not only when an optional scope asks for
+> it. A token with no groups claim changes nothing in the snapshot, because
+> the requester chooses a token's scopes and "no claim" cannot be allowed to
+> mean "no groups". A user whose tokens never carry the claim, such as an
+> Entra ID user past the group overage limit, keeps unknown membership.
+
+A snapshot is fresh for `sessionlayer.groups.snapshot-ttl` (default 12 hours)
+after the IdP asserted it, then stale. How each kind of rule reads it:
+
+| | Fresh | Stale, or no snapshot ("unknown") |
+|---|---|---|
+| `allow` with a `groups` selector | matches the snapshot's groups | never matches |
+| `deny` with a `groups` selector | matches the snapshot's groups | matches, under the default stale policy |
+| [Lock](locks.md) targeting `groups` | matches the snapshot's groups | matches, under the default stale policy |
+| [Session-limit policy](session-limits.md) with a `groups` selector | applies to the snapshot's groups | applies, under the default stale policy |
+
+Allow may fail open, deny must fail closed: when the CP does not know an
+identity's groups, a group allow does not grant and a group deny, lock or
+limit does restrict. Selectors that name no group are unaffected.
+`sessionlayer.groups.stale-policy: last-known` changes the right-hand column
+for denies, locks and limits to "matches the last asserted groups only".
+
+> **Warning:** under `last-known`, an identity that has never signed in
+> through OIDC has no groups at all, so a group deny, lock or limit does not
+> apply to it. Use it only if every user signs in through the IdP.
+
+Three consequences to plan for:
+
+- A group change at the IdP reaches SSH at the user's next sign-in, or when
+  the snapshot goes stale. To deny someone at once, lock their identity
+  instead of waiting for the IdP: see [Locks](locks.md).
+- Users who reach SSH only with certificates or pins must sign in through a
+  browser at least once per TTL, at `/v1/auth/verify` or in the Dashboard.
+  Otherwise their group allows stop matching, and every group deny, lock and
+  limit applies to them.
+- A registered service account has no IdP groups. An identity equal to a
+  service account's name, with no snapshot, has known-empty membership: group
+  selectors never match it, and unknown-membership rules do not apply.
+
+Break-glass is the one exception. It must work while the IdP is down, so on
+a break-glass connect a group lock matches only the last asserted groups;
+unknown membership never blocks it. The decision and the activation record
+say when membership was unknown, for the mandatory review. See
+[Break-glass](break-glass.md).
+
+Each `authz.decision` event records the membership it was made with in
+`detail.group_membership` (`fresh`, `stale`, `missing` or `machine`), and a
+deny that only unknown membership caused carries
+`detail.group_membership_unknown_deny: "true"`. See
+[Audit events](../reference/audit-events.md).
 
 ### The node-label selector
 

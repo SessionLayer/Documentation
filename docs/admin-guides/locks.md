@@ -83,6 +83,23 @@ any facet is denied.
 }
 ```
 
+A `groups` facet matches against the Control Plane's group snapshot, not
+anything the Gateway reports. Under the default stale policy it also matches
+every identity whose membership is unknown: a stale snapshot, or none. Before
+the CP pushes a group lock to the Gateways, it lists in the lock's
+`identities` each identity with a live session that the lock covers, so the
+Gateways tear those sessions down by identity. Each new capture re-sends the
+group locks to the Gateways connected to that CP replica; Gateways on other
+replicas get the new list at their next lock-feed resync. A group lock covering more than
+`sessionlayer.groups.max-lock-expansion` live identities (default 10000) is
+sent as a fleet-wide lock instead, because a partial list would leave some
+members' sessions running. [RBAC](rbac.md#where-an-identitys-groups-come-from)
+explains the snapshot.
+
+> **Warning:** a group change at the IdP reaches SSH only at the user's next
+> sign-in or when their snapshot goes stale. To cut one person off now, lock
+> the identity, not the group.
+
 An empty target is rejected at ingest: a fleet-wide lock is never implicit.
 To deny everything (the "stop the world" move), you must say so explicitly:
 
