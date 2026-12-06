@@ -32,7 +32,7 @@ The mutually-authenticated TLS 1.3 gRPC plane the Gateways and Agents talk to.
 | `sessionlayer.mtls.server.port` | int | `9443` | The gRPC listen port (`0` = ephemeral, used by tests). The image `EXPOSE`s it, and the Gateway's `cp_mtls_endpoint` and the Agent's `--cp-endpoint` default to it. |
 | `sessionlayer.mtls.server.bind-address` | string | `0.0.0.0` | The bind address. The channel is authenticated, so peer identity, not the bind address, is the security boundary. |
 | `sessionlayer.mtls.server.hostnames` | list | `localhost,controlplane` | SANs stamped into the Control Plane's gRPC server certificate; Gateways and Agents verify against these. |
-| `sessionlayer.mtls.server.max-inbound-message-size` | int (bytes) | `65536` | Max inbound message size. The plane carries only small control messages, so this is deliberately tight. |
+| `sessionlayer.mtls.server.max-inbound-message-size` | int (bytes) | `4194304` (4 MiB) | Max inbound message size. The largest message on the plane is a Gateway's `FinalizeRecording`, which carries the session's file-transfer and tunnel audit lists. The Gateway bounds those lists (1.5 MiB together at most), so the default leaves headroom; do not set it below 2 MiB. |
 | `sessionlayer.mtls.server.max-inbound-metadata-size` | int (bytes) | `16384` | Max inbound header/metadata size. |
 | `sessionlayer.mtls.server.max-concurrent-calls-per-connection` | int | `128` | Cap on in-flight calls per connection. |
 | `sessionlayer.mtls.server.handler-threads` | int | max(4, 2 × cores) | Bounded handler-executor thread count. |

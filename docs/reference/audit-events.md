@@ -149,7 +149,7 @@ to a running component ([Disaster recovery](../operations/disaster-recovery.md))
 |---|---|
 | `recording.begin` | A Gateway registered a session recording. |
 | `recording.upload` | An upload credential was issued at session end. |
-| `recording.finalize` | The recording was finalized (hash-chain head sealed). |
+| `recording.finalize` | The recording was finalized (hash-chain head sealed). When the session produced more file-transfer or tunnel entries than one finalize may carry (4096 per list, and 1 MiB of SFTP or 512 KiB of tunnel entries), the detail carries `sftp_audit_omitted` or `tunnel_audit_omitted`: the session's `sftp.*` or tunnel events then cover only its first operations, and the count says how many are missing. The recording itself still has a marker for every operation. |
 | `recording.replay` | An admin was issued a replay signed URL. Access to recordings is itself audited. |
 | `recording.export` | An admin was issued an export signed URL. |
 | `recording.legal_hold` | A legal hold was placed or released, on the recording and in the object store. |
