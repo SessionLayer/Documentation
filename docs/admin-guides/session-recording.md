@@ -94,7 +94,8 @@ own recordings, so it is deliberately not folded into `settings:write`.
 > use.
 
 Move `customer-recording-key.pem` to your offline store now and delete the
-local copy. You will need it only in the browser, at replay time.
+local copy. You will need it only to read recordings: in the browser at
+replay time, or with the [offline decryptor](#decrypt-a-recording-offline).
 
 > **Warning:** replacing this key later is forward-only. Recordings sealed
 > under the outgoing key stay readable only by the outgoing private key, and
@@ -277,30 +278,102 @@ session, when" is one query away, in the same stream as the session itself.
 ```bash
 # RECORDING_ID from GET /v1/recordings (filter by sessionId, identity, or nodeId).
 # $TOKEN is an admin bearer; see Authentication.
-curl -s -X POST https://cp.example.com/v1/recordings/$RECORDING_ID/export \
-  -H "Authorization: Bearer $TOKEN"
+URL=$(curl -s -X POST https://cp.example.com/v1/recordings/$RECORDING_ID/export \
+  -H "Authorization: Bearer $TOKEN" | jq -r .url)
+curl -sf "$URL" -o recording.slrec
+curl -s https://cp.example.com/v1/recordings/$RECORDING_ID \
+  -H "Authorization: Bearer $TOKEN" -o recording.record.json
 ```
 
-The response is a signed URL for the encrypted object (`recording:export`
-permission, audited, scoped like replay). What you download is SLREC1
-ciphertext. Decrypting it outside the Dashboard requires your private key
-and an SLREC1-format unwrap (ECIES-P256 key unwrap, then AES-256-GCM
-frames).
+The export response is a signed URL for the encrypted object
+(`recording:export` permission, audited, scoped like replay). What you
+download is an SLREC2 object: the asciicast v2 recording in frames encrypted
+under a fresh data key, which is sealed to your customer recording key with
+HPKE. The format is specified in `contracts/recording/slrec-v2.md` in the
+Contracts repository. The last command saves the recording's Control Plane
+record, which the next section uses to authenticate the object.
 
 > **Note:** a signed URL cannot be revoked within its 5-minute lifetime.
 > That window is the accepted trade for never proxying bytes through the
 > Control Plane. It is mitigated by the URL being single-object, short-lived,
 > and pointing at ciphertext only.
 
+## Decrypt a recording offline
+
+`decrypt_slrec.py`, in `examples/quickstart/tools/` of this repository,
+verifies and decrypts an SLREC2 object outside the Dashboard. It needs
+Python 3.9 or later and the `cryptography` package pinned in
+`requirements.txt` next to it:
+
+```bash
+python3 -m venv slrec-venv
+slrec-venv/bin/pip install -r examples/quickstart/tools/requirements.txt
+slrec-venv/bin/python examples/quickstart/tools/decrypt_slrec.py \
+  --key customer-recording-key.pem --record recording.record.json \
+  recording.slrec > session.cast
+```
+
+The decrypted asciicast goes to standard output and the verdicts to standard
+error. The tool always prints two verdicts: the structure of the object, and
+whether it is authenticated.
+
+| Flag | Meaning |
+| --- | --- |
+| `--key FILE` | A customer recording private key, PEM or DER. Repeat it to give the current and the retired keys: the object's key ID (`kid`) selects one, and no other key is tried. |
+| `--record FILE` | The recording's Control Plane record: the JSON of `GET /v1/recordings/{recordingId}`. Without it the object cannot be authenticated. |
+| `--allow-unanchored` | Exit `0` for a complete object that cannot be authenticated, because no record was given or the record has no `contentDigest`. The tool still prints `COMPLETE, NOT AUTHENTICATED`. |
+| `--text` | Write only the terminal output, as plain text with control sequences removed. |
+| `--report FILE` | Also write the verdicts to `FILE` as JSON. |
+
+The tool compares the object's size and SHA-256 digest with the record's
+`sizeBytes` and `contentDigest` before it decrypts anything. It then checks
+the header, every frame, and the final frame, which carries the recording's
+status, length and hash-chain head. Last, it checks that the record's
+`status`, `hashChainHead` and `kid`, and the recording ID inside the payload,
+agree with the object. It writes the recording only when the object is
+complete or truncated and nothing contradicts the record.
+
+| Exit status | Outcome |
+| --- | --- |
+| `0` | Complete, and authenticated against the record. Also complete and not authenticated, with `--allow-unanchored`. |
+| `2` | Complete, not authenticated: no record, or a record without `contentDigest`. |
+| `3` | Truncated and authenticated: capture stopped before the session ended, and the recording covers its start. |
+| `8` | Truncated, not authenticated. |
+| `4` | Incomplete: the object ends without its final frame, so it was cut short after it was written. |
+| `5` | The object does not match the record. It is not the recording that was finalized. |
+| `6` | Unsupported format, algorithm or flags. An `SLREC1` object is the pre-1.0 format. |
+| `7` | None of the keys given has the object's `kid`. |
+| `1` | Any other structure failure: the object is corrupt or was tampered with. |
+| `64` | A usage error, or a key, object or record that cannot be read. |
+
+Where more than one row applies, a mismatch with the record (`5`) wins, then
+the rows in the order `6`, `7`, `1`, `4`, `8`, `3`, `2`.
+
+An authenticated result is only as strong as the record you give the tool.
+Fetch it from the Control Plane API yourself, as above. A record file that
+arrived together with the object proves nothing: whoever could replace the
+object could replace the record too.
+
+For exit status `7`, the tool prints the object's `kid`. It equals the
+`fingerprintSha256` that `GET /v1/operator-settings/recording-customer-key`
+returned while that key was configured, so it names the private key you need.
+
+> **Note:** SessionLayer 1.0 does not read `SLREC1`, the recording format of
+> the 0.0.x releases, and the tool refuses such an object with exit status
+> `6`. 1.0 is a fresh install; keep a 0.0.x copy of the decrypt tool to read
+> recordings made before it.
+
 ## Tamper evidence
 
-Every recording carries a hash chain over its sealed event stream plus a
-whole-object digest, both committed write-once in the Control Plane's
-metadata. Recompute the chain from a decrypted object and compare heads:
-alteration, removal, or reordering of any event changes the head. Combined
-with WORM object-lock this is the baseline tamper evidence; an
-externally-anchored Merkle root (proof against a *fully* compromised
-platform) is deliberately deferred and documented in the
+Every recording carries a hash chain over its payload records and an
+authenticated final frame, and the Control Plane holds the object's digest
+and chain head, both committed write-once. The offline decryptor recomputes
+the chain and compares it with the final frame and with the record, and
+compares the object's size and digest with the record. Altering, removing,
+reordering or cutting off any part of the object, or substituting another
+object, is reported. Combined with WORM object-lock this is the baseline
+tamper evidence; an externally-anchored Merkle root (proof against a *fully*
+compromised platform) is deliberately deferred and documented in the
 [trust model](../security/trust-model.md).
 
 ## Next
