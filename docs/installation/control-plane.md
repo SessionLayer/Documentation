@@ -446,13 +446,13 @@ ROLE_ID=$(curl -s -u installer "https://cp.example.com/v1/roles?limit=200" \
 
 curl -s -u installer https://cp.example.com/v1/role-bindings \
   -H "Content-Type: application/json" \
-  -d '{ "roleId": "'"$ROLE_ID"'", "subjectKind": "user", "subject": "platform-admin-bot" }'
+  -d '{ "roleId": "'"$ROLE_ID"'", "subjectKind": "user", "subject": "sa:platform-admin-bot" }'
 ```
 
-`subjectKind` is `user` and `subject` is the service account's **name**, not
-its id. That looks wrong and is not: platform RBAC understands `user` and
-`group` only, and a machine token's identity is the account name, so `user` is
-the kind that matches it.
+The `subject` is `sa:` followed by the account's name, not its id. A service
+account's principal is always `sa:<name>`, and no person's identity can start
+with `sa:`, so an account can never be named into someone else's bindings,
+whatever it is called.
 
 Exchange the credential for a bearer token. The token endpoint takes a form
 body, and the account authenticates with HTTP Basic, its name as the user and

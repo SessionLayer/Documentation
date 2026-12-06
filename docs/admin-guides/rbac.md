@@ -65,7 +65,9 @@ the field: an unbounded grant is never inferred from silence.
 ```
 
 A rule matches an identity if it is listed in `identities`, if any of the
-identity's IdP groups appears in `groups`, or if `all` is `true`. An absent
+identity's IdP groups appears in `groups`, or if `all` is `true`. An email
+matches in any letter case, and a service account is listed as `sa:<name>`
+(see [How identities are named](authentication.md#how-identities-are-named)). An absent
 or empty identity selector selects no one. A grant must name a subject
 population, so a half-written rule can never widen access. What "the
 identity's IdP groups" means on an SSH connect is the subject of the next

@@ -248,13 +248,15 @@ The user-facing OIDC login (Dashboard and SSH device flow). See
 | `sessionlayer.oidc.clock-skew` | duration | `PT60S` | FROZEN | Tolerance for `exp`/`iat`/`nbf`. |
 | `sessionlayer.oidc.jwks-cache-ttl` | duration | `PT5M` | FROZEN | JWKS cache TTL (key rotation picked up within this window). |
 | `sessionlayer.oidc.groups-claim` | string | `groups` | FROZEN | The claim mapped server-side to RBAC groups, never client-chosen. |
-| `sessionlayer.oidc.identity-claim` | string | `email` | FROZEN | The claim used as the resolved identity. A token without it is refused; there is no fallback to `sub`. |
+| `sessionlayer.oidc.identity-claim` | string | `email` | FROZEN | The claim used as the resolved identity. A token without it is refused; there is no fallback to `sub`. With `email`, the address is case-folded and composed (see [How identities are named](../admin-guides/authentication.md#how-identities-are-named)); any other claim is compared exactly. |
 | `sessionlayer.oidc.require-email-verified` | boolean | `true` | FROZEN | With `identity-claim=email`, refuses a token that does not assert `email_verified=true`. `false` also accepts a token that omits the claim, for an IdP that never sends it (Microsoft Entra ID, for one), and logs a warning at startup. A token with `email_verified=false` is refused either way. |
 | `sessionlayer.oidc.state-hmac-key` | string (base64) | unset (derived from the KEK) | FROZEN | HMAC key deriving the PKCE verifier and nonce from `state`. Unset, it is derived from `sessionlayer.ca.local.kek-base64`, so every replica sharing the KEK shares it and sign-ins survive a restart. Set, it must decode to at least 32 bytes or startup fails; set it only to keep in-flight sign-ins valid across a KEK change. |
 
 The same identity rule applies wherever an IdP token names a principal: the browser sign-in, an
 IdP bearer token on the REST API, and back-channel logout. A refused sign-in writes a `denied`
-`oidc.login` audit row whose `reason` is `identity_claim_missing` or `email_not_verified`.
+`oidc.login` audit row whose `reason` is `identity_claim_missing`, `email_not_verified` or
+`identity_not_accepted` (an address with a character that could pass for another, or a value
+starting with `sa:`).
 
 > **Warning:** `sessionlayer.oidc.require-email-verified=false` accepts an address the IdP has not
 > verified. RBAC bindings, pins and audit rows are keyed by that address, and some IdPs let a user
