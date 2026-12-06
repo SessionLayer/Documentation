@@ -103,8 +103,11 @@ A group lock does not tear down a [break-glass](break-glass.md) session
 because the holder's membership is unknown; only a last-known member's
 break-glass session is torn down. The Gateway matches a lock per identity,
 so an identity with both a break-glass session and an ordinary one keeps the
-ordinary one too, until its next channel open, when the Gateway
-re-authorizes and the CP refuses it.
+ordinary one too. The Gateway re-checks that ordinary session with the CP,
+which refuses it, only when a new channel opens after its cached decision is
+older than the decision TTL (`sessionlayer.authz.decision-ttl`, 45 seconds;
+the Gateway caps it at 60). Channels already open are not cut: they run until
+the grant expires, the session deadline or the idle timeout.
 
 > **Warning:** a group change at the IdP reaches SSH only at the user's next
 > sign-in or when their snapshot goes stale. To cut one person off now, lock

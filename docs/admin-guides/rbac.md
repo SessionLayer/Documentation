@@ -109,8 +109,8 @@ A group name containing a control character is dropped from the capture.
 
 A sign-in that cannot be captured never leaves the old snapshot vouching for
 the identity. A malformed claim, a storage failure, or a token from a
-different IdP subject while the stored snapshot is still fresh invalidates
-the snapshot: membership becomes unknown until a later sign-in by the same
+different IdP subject while the stored snapshot is still fresh (a token with
+no `sub` counts as a different subject) invalidates the snapshot: membership becomes unknown until a later sign-in by the same
 subject replaces it. Each case is a `groups.snapshot.capture` event with
 outcome `failure` or `denied` and a `reason`. A different subject is accepted
 once the stored snapshot has gone stale, which is how an email address
