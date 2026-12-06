@@ -55,7 +55,7 @@ one that does not, the object is accepted and enforces nothing
 | Service | Version | Used for |
 |---|---|---|
 | PostgreSQL | 17 | the single source of truth: config, runtime state, audit |
-| S3-compatible object store with Object Lock | MinIO or AWS S3 | WORM recording storage |
+| S3-compatible object store with Object Lock | e.g. AWS S3, Ceph RGW or SeaweedFS | WORM recording storage |
 | OIDC identity provider | any spec-compliant IdP | user login (auth-code + PKCE, device flow) |
 | Azure Key Vault (optional) | n/a | a production CA backend for the three SSH CAs; shipped and signer-complete |
 | AWS KMS (optional) | n/a | a production CA backend for the three SSH CAs; shipped and signer-complete |

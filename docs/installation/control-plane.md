@@ -236,7 +236,7 @@ The values that decide whether the install is a safe one:
 | Value | Default | Why it decides |
 |---|---|---|
 | `secrets.existingSecret` | `""` | Names the Secret carrying the two database passwords, the CA key-encryption key, the OIDC client secret and state HMAC key, and the object-store credentials. Rendering fails without it, naming every key. |
-| `recording.worm.endpoint` | `""` | Required. The application's own default points at a development MinIO with a well-known credential. |
+| `recording.worm.endpoint` | `""` | Required. The application's own default points at a development object store with a well-known credential. |
 | `image.digest` | `""` | Wins over `image.tag`. Pin the digest you verified above. |
 | `networkPolicy.enabled` | `true` | Default-deny in both directions. `wormCidrs` and `oidcCidrs` start empty, so egress to your object store and IdP is denied until you name the ranges. |
 | `podDisruptionBudget.minAvailable` | `1` | Rendering fails when this is not below `replicaCount`, because such a budget refuses every voluntary eviction and hangs a node drain. |
