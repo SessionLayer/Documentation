@@ -16,8 +16,8 @@ The quick self-audit:
       `aws_kms`
 - [ ] 4. Customer recording key provisioned; private half offline
 - [ ] 5. WORM mode chosen deliberately; audit forwarded off-box to a SIEM
-- [ ] 6. A session-limit cluster default set (the shipped default is
-      unlimited)
+- [ ] 6. Session-limit cluster defaults reviewed (shipped: 10 concurrent,
+      8 hours, 15 minutes idle; 3 concurrent for fleets used only by people)
 - [ ] 7. Gateway running the hardened profile; default-deny NetworkPolicy /
       firewall applied
 - [ ] 8. Agents verify-before-run with a CT-pinned `trusted_root.json`
@@ -310,22 +310,24 @@ committed event as a structured `audit.forward` JSON log line, chain hashes
 included. Point your collector at the Control Plane's logs, or install a
 native `AuditForwarder` connector ([Audit](../admin-guides/audit.md)).
 
-## 6. Set a session-limit cluster default
+## 6. Tighten the session-limit cluster defaults
 
-The shipped default is unlimited; the Control Plane warns at boot until you
-set it:
+The shipped defaults are 10 concurrent sessions per identity, an 8-hour
+session deadline from session start, and a 15-minute idle timeout. For a fleet
+used only by people, tighten the concurrent cap:
 
 ```properties
 sessionlayer.session-limits.default-max-concurrent=3
 sessionlayer.session-limits.default-max-session-seconds=28800
-sessionlayer.session-limits.default-idle-timeout-seconds=1800
+sessionlayer.session-limits.default-idle-timeout-seconds=900
 ```
 
-> **Warning:** `default-max-session-seconds` is not the only bound on session
-> length, and on a stock install it is not the binding one.
-> `sessionlayer.authz.max-grant-ttl` defaults to `PT1H` and always applies, so
-> the 28800 above yields a one-hour session until you raise the ceiling too.
-> The complete formula is in
+> **Warning:** do not lengthen the idle timeout to "be friendlier". The Gateway
+> applies the Control Plane's value tighten-only against its own
+> `ssh.inner.max_session_idle_secs` (900 by default), so a longer value here
+> changes nothing until you raise the Gateway's bound too, and then it holds
+> idle sessions open for longer. The deadline and the grant expiry are
+> explained in
 > [Session limits](../admin-guides/session-limits.md#what-bounds-a-sessions-duration),
 > which also covers how each knob is enforced.
 

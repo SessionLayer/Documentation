@@ -175,8 +175,7 @@ Leases resurrected for sessions that have long since ended split by expiry:
   snapshot captured, so at most the grant-expiry bound in
   [Session limits](../admin-guides/session-limits.md#what-bounds-a-sessions-duration).
   On a stock install that is the one-hour `sessionlayer.authz.max-grant-ttl`
-  ceiling rather than the session-limit default, which is usually the shorter
-  wait.
+  ceiling.
 
 The opposite direction is quieter. Leases acquired after the snapshot are
 gone, so those identities under-count until their sessions really end. A live

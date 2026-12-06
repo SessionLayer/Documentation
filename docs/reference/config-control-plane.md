@@ -137,15 +137,17 @@ each `resync-interval`.
 Cluster defaults for the three session-limit knobs, plus the lease machinery. Per-identity overrides
 live in [session-limit policies](api.md).
 
-> **Warning:** all three defaults are unset out of the box: sessions are unlimited until you set
-> them or create a session-limit policy. Production deployments should set at least
-> `sessionlayer.session-limits.default-max-concurrent`.
+A fresh install stores defaults of 10 concurrent sessions per identity, 8 hours per session and 15
+minutes idle in the operator settings, where `PUT /v1/operator-settings` can change them. Setting one
+of these keys pins that default instead: it is reconciled on every boot, the API refuses to change
+it, and it must be at least 1. For a fleet used only by people, 3 concurrent sessions is the hardened
+value.
 
 | Key | Type | Default | Effect |
 |---|---|---|---|
-| `sessionlayer.session-limits.default-max-concurrent` | int | unset (unlimited) | Cluster-default concurrent-session cap per identity. Set ⇒ reconciled into operator settings at bootstrap and authoritative on each boot. |
-| `sessionlayer.session-limits.default-max-session-seconds` | int | unset (none) | Cluster-default max session duration, folded into the grant expiry as one term of a `min` - **setting it alone does not raise the ceiling**, because `sessionlayer.authz.max-grant-ttl` (`PT1H`) also applies. [Session limits](../admin-guides/session-limits.md) states the full formula. |
-| `sessionlayer.session-limits.default-idle-timeout-seconds` | int | unset (none) | Cluster-default idle timeout, signed into the decision context; the Gateway applies it tighten-only against its own idle bound. |
+| `sessionlayer.session-limits.default-max-concurrent` | int | unset (stored default `10`) | Pins the cluster-default concurrent-session cap per identity. Break-glass is exempt. |
+| `sessionlayer.session-limits.default-max-session-seconds` | int | unset (stored default `28800`, 8 h) | Pins the cluster-default max session duration. It is a hard deadline from the moment the Control Plane first allows a session, signed into the decision context and enforced by the Gateway in every mid-session expiry mode. Re-authorization never moves it, and the grant expiry is never later than it. [Session limits](../admin-guides/session-limits.md#what-bounds-a-sessions-duration) explains how it relates to the grant expiry. |
+| `sessionlayer.session-limits.default-idle-timeout-seconds` | int | unset (stored default `900`) | Pins the cluster-default idle timeout, signed into the decision context; the Gateway applies it tighten-only against its own idle bound. |
 | `sessionlayer.session-limits.lease-extension` | duration | `PT15M` (floor `PT60S`) | Server-authoritative window a lease extension re-stamps a live session's lease to. Below-floor values are clamped with a warning. |
 | `sessionlayer.session-limits.reaper.enabled` | boolean | `true` | Runs the leaked-lease sweep. |
 | `sessionlayer.session-limits.reaper.interval` | duration | `PT1H` | Cadence of the leaked-lease sweep. |

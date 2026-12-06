@@ -137,7 +137,7 @@ line for the host CA; see [SSH access](../user-guide/ssh-access.md).
 | `ssh.inner.handshake_timeout_secs` | int (s) | `10` | Per-step bound on the inner SSH handshake, user auth, and channel open; a stalling node aborts rather than parking on the idle timer. |
 | `ssh.inner.window_bytes` | int (bytes) | `2097152` | Inner-channel initial flow-control window. |
 | `ssh.inner.max_packet_bytes` | int (bytes) | `32768` | Inner-channel maximum packet size. |
-| `ssh.inner.max_session_idle_secs` | int (s) | `900` | Idle bound on a live bridged session (both legs). Must be ≥ `ssh.login_grace_secs`. A tighter per-identity idle timeout from policy wins over this (tighten-only). |
+| `ssh.inner.max_session_idle_secs` | int (s) | `900` | Idle bound on a live bridged session (both legs). A tighter per-identity idle timeout from the Control Plane wins over this (tighten-only). `0` sets no Gateway-side bound and leaves the Control Plane's value in force; any other value must be ≥ `ssh.login_grace_secs`. |
 | `ssh.inner.max_channels_per_connection` | int | `16` | Cap on the session channels one connection may have open at once (a local resource bound, distinct from session-limit policy). A closed channel frees its place, so ControlMaster and editor remotes can open any number in sequence. |
 
 ### Recorder (`ssh.recorder`)
@@ -186,6 +186,8 @@ New privileged channels are refused once the grant expires in every mode. The th
 | `hard_kill` | Tear the session down immediately at expiry. |
 
 The Gateway picks the key by the access model in the Control Plane's signed decision context.
+None of the modes extends a session past its signed session deadline (the max session duration,
+counted from session start): the Gateway ends every session there, whatever its mode.
 
 ### JIT (`ssh.jit`)
 

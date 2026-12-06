@@ -124,7 +124,8 @@ consequences worth knowing:
   load-bearing for.
 - The session's `grant_expiry` is the minimum of every contributing rule's
   remaining TTL (standing and JIT alike), the cluster grant ceiling
-  `sessionlayer.authz.max-grant-ttl`, and the identity's resolved max duration.
+  `sessionlayer.authz.max-grant-ttl`, and the session's deadline (its start plus
+  the identity's resolved max duration).
   The full set of terms is in
   [Session limits](session-limits.md#what-bounds-a-sessions-duration). The
   Gateway enforces the result mid-session per the access model's expiry mode:

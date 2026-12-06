@@ -127,8 +127,10 @@ torn down. Locks on identities, nodes, principals and labels apply as usual.
 > whose lock feed is unhealthy refuses break-glass channels: it cannot
 > confirm the absence of a lock, and deny fails closed.
 
-Break-glass is exempt from [session limits](session-limits.md): an
-emergency is never queued behind a concurrency cap.
+Break-glass is exempt from the concurrency cap and from per-identity
+[session limits](session-limits.md): an emergency is never queued behind a
+cap. It still gets the cluster default max session duration and idle timeout,
+so an emergency session stays bounded.
 
 ## The break-glass policy
 
