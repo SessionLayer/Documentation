@@ -554,9 +554,9 @@ mode are operator settings rather than properties, managed over the API at
 
 Work through the [production hardening checklist](../security/hardening.md).
 It covers the CA key-encryption key, Postgres HA with synchronous replication
-for the authz/audit tables, HTTPS origins, and the session-limit default
-(unset means unlimited concurrent sessions; the Control Plane warns about this
-at boot).
+for the authz/audit tables, HTTPS origins, and the session-limit defaults
+(10 concurrent sessions, 8 hours and 15 minutes idle as shipped; tighten the
+concurrent cap for a fleet used only by people).
 
 ## Verify
 

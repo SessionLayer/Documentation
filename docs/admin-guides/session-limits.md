@@ -5,11 +5,10 @@ concurrent sessions, how long a session may run, and how long it may sit
 idle. This guide shows you how to set cluster-wide defaults and per-identity
 policies, and exactly how each knob is enforced.
 
-> **Warning:** out of the box, all three limits are unlimited. Session limits
-> are opt-in. The Control Plane logs a warning at boot while the
-> concurrent-session default is unset. Set a cluster default in production:
-> an unlimited concurrent cap means one leaked automation credential can open
-> sessions without bound.
+Out of the box every identity gets 10 concurrent sessions, 8 hours per
+session, and 15 minutes idle. For fleets used only by people, 3 concurrent
+sessions is the hardened recommendation; automation that fans out needs the
+higher default or a policy of its own.
 
 ## Prerequisites
 
@@ -18,23 +17,26 @@ policies, and exactly how each knob is enforced.
 - [ ] Access to the Control Plane's deployment configuration for the cluster
       defaults.
 
-## Set cluster defaults (recommended)
+## Change the cluster defaults
 
-Add the defaults to the Control Plane's configuration
-(`application.properties` or environment):
+A fresh install stores these defaults in the operator settings. Change them
+with `PUT /v1/operator-settings` ([API reference](../reference/api.md)), or pin
+them in the Control Plane's configuration (`application.properties` or
+environment):
 
 ```properties
 # Concurrent sessions per identity (hard cap, fleet-wide).
-sessionlayer.session-limits.default-max-concurrent=3
-# Max session duration in seconds (8 hours).
+sessionlayer.session-limits.default-max-concurrent=10
+# Max session duration in seconds (8 hours), from session start.
 sessionlayer.session-limits.default-max-session-seconds=28800
-# Idle timeout in seconds (30 minutes).
-sessionlayer.session-limits.default-idle-timeout-seconds=1800
+# Idle timeout in seconds (15 minutes).
+sessionlayer.session-limits.default-idle-timeout-seconds=900
 ```
 
-Values are reconciled into the stored operator settings at startup and are
-authoritative on every boot. Any identity without a more specific policy gets
-these.
+A pinned value is reconciled into the stored operator settings at startup, is
+authoritative on every boot, and the API refuses to change it. A pinned value
+must be at least 1; to remove a limit, leave it unpinned and clear it through
+the API. Any identity without a more specific policy gets these.
 
 ## Per-identity policies
 
@@ -83,63 +85,77 @@ Max session duration resolves the same way per knob: the most restrictive
 value across the matching per-identity policies, falling back to the cluster
 default only when no matching policy sets it. A per-identity policy can
 therefore be looser than the cluster default for its population; the default
-is a fallback, not a fleet-wide ceiling. It is then one of three terms in the
-decision's grant expiry, and it is not the only one that can win. See
-[What bounds a session's duration](#what-bounds-a-sessions-duration). The
-Gateway's mid-session expiry machinery enforces the result, run-to-TTL,
-grace-then-kill, or hard-kill per access model, with a [lock](locks.md)
-always overriding.
+is a fallback, not a fleet-wide ceiling. The result is a hard deadline counted
+from the moment the Control Plane first allowed the session. It is signed into
+the decision context, every later re-authorization of the session carries the
+same deadline, and the Gateway ends the session there whatever its
+mid-session expiry mode. A re-authorization at or after the deadline is denied
+like any other denial, and the decision log records the reason. See
+[What bounds a session's duration](#what-bounds-a-sessions-duration).
 
 Idle timeout resolves the same way (matching policies first, the cluster
 default only as the fallback), is signed into the decision context, and is
 applied by the Gateway as the session's inactivity bound, tighten-only
-against the Gateway's own static idle ceiling: the signed value can shorten
-that static bound, never extend it. Real activity (client keystrokes reaching
-a live channel) resets the clock; an idle session is torn down with end
-reason `idle_timeout`.
+against the Gateway's own static idle ceiling
+(`ssh.inner.max_session_idle_secs`, default 900): the signed value can shorten
+that static bound, never extend it. A static bound of 0 sets no Gateway-side
+ceiling, and the signed value applies as it is. Real activity (client
+keystrokes reaching a live channel) resets the clock; an idle session is torn
+down with end reason `idle_timeout`.
 
-Break-glass is exempt from all three. An emergency session is never refused
-because an on-call operator already has three windows open;
-[break-glass](break-glass.md) is gated by its own alarms, review, and lock
-supremacy instead.
+Break-glass is exempt from the concurrency cap and from per-identity
+policies. An emergency session is never refused because an on-call operator
+already has three windows open; [break-glass](break-glass.md) is gated by its
+own alarms, review, and lock supremacy instead. It still ends at the cluster
+default max session duration, like every other session, and gets no
+per-identity idle timeout (the Gateway's own idle bound still applies).
 
 ## What bounds a session's duration
 
-A session's hard duration bound is the grant expiry the Control Plane signs
-into the decision. Three terms feed it, and this is all of them:
+Two things end a session by time, and they are different:
+
+| Bound | What it is | What happens there |
+|---|---|---|
+| **Session deadline** | session start plus the resolved max session duration (default 8 hours) | The Gateway ends the session, in every mid-session expiry mode and with no grace. |
+| **Grant expiry** | the smallest of the rule TTL, the cluster grant ceiling and the session deadline | New channels need a fresh authorization; what happens to a running session depends on the access model's [expiry mode](../reference/config-gateway.md). |
+
+The session deadline is counted from the moment the Control Plane first
+allowed the session, and re-authorizing the same session never moves it. It is
+the only bound that ends a long-running standing session: standing access runs
+in `run_to_ttl` mode by default, where a live session outlives its grant, and
+on a stock install that grant is only an hour.
+
+The grant expiry is the smallest of these terms:
 
 | Term | Where it comes from | Absent when |
 |---|---|---|
 | Rule TTL | the smallest positive `ttlSeconds` among the rules that contributed to the allow, standing and JIT alike | no contributing rule sets a positive TTL |
 | Cluster grant ceiling | `sessionlayer.authz.max-grant-ttl`, default `PT1H` | never; it always applies |
-| Identity max duration | the resolved `maxSessionSeconds` above: matching policies first, then `defaultMaxSessionSeconds` | neither a matching policy nor the cluster default sets it |
+| Session deadline | the deadline above | no max session duration applies |
 
 The grant expires at `now` plus the smallest term that is present. When the
 rule TTL is absent the cluster grant ceiling supplies the base as well as the
 cap, so a rule with no TTL yields exactly `sessionlayer.authz.max-grant-ttl`.
+The ceiling is therefore the re-authorization horizon of a standing session,
+not its length: raising it widens how long a decision stays good for new
+channels, and does not lengthen anything.
 
-> **Warning:** the cluster grant ceiling is the term that surprises people,
-> because it is set nowhere on this page and defaults to one hour. On a stock
-> install `default-max-session-seconds=28800` yields a one-hour session, not
-> eight: 28800 is the third term and `PT1H` is the second, and the smallest
-> wins. Raise `sessionlayer.authz.max-grant-ttl` alongside it, or the eight
-> hours is inert. It is a different knob from `sessionlayer.jit.max-grant-ttl`
-> (`PT8H`). See
-> [Control Plane configuration](../reference/config-control-plane.md).
-
-Break-glass takes a different first term and skips the third. Its rule TTL is
-`sessionlayer.breakglass.grant-ttl` (default `PT1H`), the cluster grant
-ceiling still applies, and per-identity and cluster session limits do not.
+Break-glass takes a different first term. Its rule TTL is
+`sessionlayer.breakglass.grant-ttl` (default `PT1H`), its expiry mode is
+`grace_then_kill`, and the cluster grant ceiling still applies, so a
+break-glass session normally ends at its grant expiry plus the grace window,
+well before the cluster default deadline.
 
 JIT feeds the first term indirectly. A grant's own expiry is fixed at approval
 as the smaller of the JIT policy's `maxTtlSeconds` and
 `sessionlayer.jit.max-grant-ttl` (default `PT8H`); at connect the grant
-contributes whatever time is left on it, and is then subject to the same three
-terms as any other rule.
+contributes whatever time is left on it. JIT sessions run in
+`grace_then_kill` mode by default, so a JIT session ends with its approved
+window, or at its deadline if that comes first.
 
-Idle timeout is not one of these terms. It ends a session for inactivity
-rather than bounding its length, and a session can end for either reason,
-whichever comes first.
+Idle timeout is not one of these bounds. It ends a session for inactivity
+rather than bounding its length, and a session can end for any of the three
+reasons, whichever comes first.
 
 ## Watching it work
 

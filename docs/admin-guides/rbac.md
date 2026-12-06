@@ -51,10 +51,11 @@ the field: an unbounded grant is never inferred from silence.
 
 > **Note:** a rule's `ttlSeconds` is a request, not the final answer. It is one
 > of three terms in the grant expiry, alongside the cluster grant ceiling
-> `sessionlayer.authz.max-grant-ttl` (default `PT1H`) and the identity's
-> resolved max duration, and the smallest wins. The 28800 above therefore
-> yields a one-hour grant on a stock install, not eight hours. The complete
-> formula is in
+> `sessionlayer.authz.max-grant-ttl` (default `PT1H`) and the session's
+> deadline, and the smallest wins. The 28800 above therefore yields a one-hour
+> grant on a stock install, not eight hours. The grant is the
+> re-authorization horizon; the session's length is bounded by its deadline.
+> Both are explained in
 > [Session limits](session-limits.md#what-bounds-a-sessions-duration).
 
 ### The identity selector
