@@ -4,6 +4,13 @@ SessionLayer's components release independently, and the protocols between
 them are explicitly versioned and negotiated, so an upgrade is a rolling,
 per-component operation, never a lockstep fleet event. This guide gives you
 the compatibility rules, a recommended rollout order, and the rollback story.
+Which versions belong together, how long a release is supported, and how a
+frozen surface is retired are in [Compatibility and support](compatibility.md).
+
+> **Note:** there is no upgrade from 0.0.x. 1.0.0 is a fresh install: nothing
+> from a 0.0.x deployment is migrated, and no 1.0 component reads SLREC1
+> recordings. See
+> [Upgrading from 0.0.x](compatibility.md#upgrading-from-00x).
 
 ## The compatibility contract
 
@@ -21,8 +28,9 @@ older peer when a protocol moves to its next minor. gRPC 1.0 was the pre-mTLS
 surface and is retired. Version resolution picks the highest common
 version deterministically; peers with no common version fail closed with a
 typed rejection, never a silent downgrade, never a guess. Minor versions are
-strictly additive; breaking changes require a major bump and go through
-deprecate-then-remove across at least one release.
+strictly additive. A removal or rename is deprecated first, keeps working,
+and happens only at the next major release
+([Deprecation and removal](compatibility.md#deprecation-and-removal)).
 
 Practically, upgrading the Control Plane does not force a same-day Gateway
 or Agent upgrade, and vice versa, but do not let components drift more than
@@ -100,10 +108,11 @@ release, after the fleet has settled. Consequences for you:
 
 ## Renamed configuration properties
 
-Nothing falls back to an old property name. The Control Plane reads the new
-name, finds nothing, and takes its default, so a value you raised on purpose
-reverts without an error anywhere. Check this list before you roll the Control
-Plane.
+These renames happened before 1.0.0, and nothing falls back to the old names.
+The Control Plane reads the new name, finds nothing, and takes its default, so
+a value you raised on purpose reverts without an error anywhere. Check this
+list before you roll the Control Plane. From 1.0.0 on, a renamed key keeps its
+old name as an alias until the next major release.
 
 The rotation provisioning bound is no longer Azure's timeout. It is
 `sessionlayer.ca.provision-timeout` (default `PT10S`), and it bounds
@@ -128,6 +137,9 @@ sessionlayer.ca.provision-timeout=PT30S
 - Control Plane and Gateway: deploy the previous release. The N-1 window
   covers the mixed state in both directions, and Gateway drains make the
   swap graceful.
+- Gateway configuration: an older Gateway refuses a `gateway.json` with a key
+  it does not know, so remove any key added by the newer release first, or
+  restore the file you ran the older release with.
 - Agent: the updater's anti-rollback refuses a validly-signed older release
   by default, an attack defense, not an obstacle. For a deliberate rollback,
   pass `--allow-downgrade` explicitly and record it in your change log, or
