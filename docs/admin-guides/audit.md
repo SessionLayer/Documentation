@@ -242,6 +242,23 @@ curl -s -X PUT https://cp.example.com/v1/recordings/$RECORDING_ID/legal-hold \
   -d '{ "held": true, "reason": "litigation hold, case 2026-041" }'
 ```
 
+The hold is enforced by the object store, not only by the Control Plane. It
+places an S3 Object Lock legal hold (`ON`, or `OFF` on release) on the
+recording's pinned object version, the one replay and export serve. An S3
+legal hold is per version and independent of the retention mode, so a held
+version refuses deletion even from a credential that holds
+`s3:BypassGovernanceRetention`, the Control Plane's own included. A hold placed
+before the recording is finalized holds every stored version of its key, and
+finalize then holds the version it pins.
+
+The Control Plane sets the store's hold first and its own flag second, on every
+call. If the second step fails, repeat the same `PUT`: it converges.
+
+> **Note:** the Control Plane's S3 credential needs `s3:PutObjectLegalHold` on
+> the recordings bucket, in addition to the permissions it already uses, such
+> as `s3:ListBucketVersions` and `s3:BypassGovernanceRetention` for governance
+> delete. Without it a legal hold fails and the recording is not marked held.
+
 Audit events land in monthly range partitions that the Control Plane
 provisions ahead automatically. Reclaiming expired partitions is
 deliberately not something the restricted runtime database role can do.

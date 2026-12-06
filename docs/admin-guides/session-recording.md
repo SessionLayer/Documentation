@@ -38,9 +38,36 @@ integrity as preconditions.
 > file-transfer audit. Modern OpenSSH (9.0+) uses SFTP for `scp` and is
 > content-free.
 
-Recording is strict: if a recording cannot start or fails mid-session, the
-session is refused or torn down. No setting relaxes this. No recording, no
-session.
+Recording is strict by default: if a recording cannot start or fails
+mid-session, the session is refused or torn down. No recording, no session.
+
+> **Warning:** the Gateway setting `ssh.recorder.strict: false` turns that
+> off. A session whose recording cannot start, or fails mid-session, then
+> runs unrecorded, with a warning in the Gateway's log and nothing else to
+> show for it. Keep the default in production. Break-glass sessions are
+> recorded strictly whatever the setting says
+> ([Gateway configuration](../reference/config-gateway.md)).
+
+## When a recording is lost
+
+A Gateway crash loses the recordings of the sessions it was carrying. A
+recording is uploaded to the WORM store when its session ends, and until then
+it lives on the Gateway: in memory while it is small (under 8 MiB by
+default), then in a spool file that a restarted Gateway does not recover.
+This is a known limitation of 1.0. The sessions themselves end with the
+Gateway, so nothing runs unrecorded, but what they did before the crash is
+in the Gateway's structured log and the node's own `sshd` log, not in a
+recording.
+
+The Control Plane cleans up after such a loss. A scheduled reaper marks a
+recording `failed` once no Gateway will finalize it: its session ended
+without a finalize, or its Gateway stopped holding the session. A recording
+qualifies only when it, and its session's last sign of life, are older than
+the reaper's threshold: one hour by default, and never less than ten
+minutes, so a Gateway still retrying an upload is not overtaken. Each one it marks writes a `recording.reap` audit event
+with the reason ([Audit events](../reference/audit-events.md)). Its schedule
+and threshold are `sessionlayer.recording.reaper.*`
+([Control Plane configuration](../reference/config-control-plane.md)).
 
 ## Provision the customer recording key
 
@@ -88,7 +115,7 @@ which is the one privilege that breaks the platform's inability to read its
 own recordings, so it is deliberately not folded into `settings:write`.
 
 > **Warning:** a fresh install has no customer key, and because recording is
-> strict, sessions are refused until you provision one. That is deliberate
+> strict by default, sessions are refused until you provision one. That is deliberate
 > fail-closed behavior. The alternative would be storing your users'
 > keystrokes in the clear. Provision the key as part of install, before first
 > use.

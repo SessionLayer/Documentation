@@ -227,12 +227,17 @@ locked out.
   authentication shortcut only: every new connection still runs full
   authorization.
 - OIDC device flow (fallback): with nothing else to offer, the prompt
-  shows a verification URL and a short code. Open the URL in any browser
-  (any device; your laptop needs no browser), sign in to your identity
-  provider, and match the code. The connection completes by itself. The
-  Gateway sends quiet keep-alives while you do, so your client won't time
-  out. If you take too long: `authentication timed out, please reconnect`.
-  Retry.
+  says `To authenticate, open <url> in a browser and enter code: <code>`.
+  Open the URL in any browser (any device; your laptop needs no browser),
+  enter the code and choose **Continue**, and sign in to your identity
+  provider. The page then asks you to approve the SSH login from your SSH
+  client's address with that code. Choose **Approve** only if you started
+  this login and the code matches the one in your terminal; otherwise choose
+  **Deny**. A link that already carries the code only fills it in, and
+  nothing is approved until you choose **Approve**. The connection then
+  completes by itself. The Gateway sends quiet keep-alives while you do, so
+  your client won't time out. If you take too long:
+  `authentication timed out, please reconnect`. Retry.
 
 ## Multiplexed connections (ControlMaster)
 

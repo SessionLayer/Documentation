@@ -6,28 +6,32 @@ provenance, a keyless Sigstore signature, an SBOM, and a reproducible-build
 gate. This guide shows you how to verify a release, and, for the Agent, how
 nodes verify themselves before every run and update.
 
-A release has two artifact classes, and both carry that evidence. The GitHub
-Release holds the jar, the binaries and the static bundle. GHCR holds one
-container image per component:
+A release has three artifact classes. The GitHub Release holds the jar, the
+binaries and the static bundle. GHCR holds one container image and one Helm
+chart per component. The release assets and the images carry all of that
+evidence; a chart carries a keyless signature:
 
-| Component | Image |
-|---|---|
-| Control Plane | `ghcr.io/sessionlayer/controlplane` |
-| Gateway | `ghcr.io/sessionlayer/gateway` |
-| Agent | `ghcr.io/sessionlayer/agent` |
-| Dashboard | `ghcr.io/sessionlayer/dashboard` |
+| Component | Image | Chart |
+|---|---|---|
+| Control Plane | `ghcr.io/sessionlayer/controlplane` | `oci://ghcr.io/sessionlayer/charts/sessionlayer-controlplane` |
+| Gateway | `ghcr.io/sessionlayer/gateway` | `oci://ghcr.io/sessionlayer/charts/sessionlayer-gateway` |
+| Agent | `ghcr.io/sessionlayer/agent` | `oci://ghcr.io/sessionlayer/charts/sessionlayer-agent` |
+| Dashboard | `ghcr.io/sessionlayer/dashboard` | `oci://ghcr.io/sessionlayer/charts/sessionlayer-dashboard` |
 
 Each image is a multi-arch index covering `linux/amd64` and `linux/arm64`,
-tagged with the release tag and nothing else. No `:latest` is published: a
-floating tag is a reference whose bytes change under you, which is the one
-thing every other control on this page exists to prevent.
+tagged with the release tag (`v1.0.0`) and nothing else. No `:latest`, `:1` or
+`:1.0` is published: a floating tag is a reference whose bytes change under
+you, which is the one thing every other control on this page exists to
+prevent. A chart's version is the release version without the `v` (`1.0.0`),
+and its `appVersion` is the image tag it installs by default.
 
 What the evidence is:
 
 | Evidence | What it proves | Format | Where |
 |---|---|---|---|
 | SLSA provenance (Build L2) | which repository, workflow, and tag built the artifact | Sigstore attestation bundle | release asset; registry attestation |
-| Keyless cosign signature | the artifact is signed by that CI identity, no signing key exists at rest, anywhere | Sigstore bundle | release asset; registry signature |
+| Keyless cosign signature | the artifact is signed by that CI identity, no signing key exists at rest, anywhere | Sigstore bundle | release asset; registry signature (images and charts) |
+| Signed `SHA256SUMS` | the checksum of every release asset, signed and covered by the provenance like the assets themselves | text file plus Sigstore bundle | release asset |
 | CycloneDX SBOM | the full dependency inventory of the built application (itself signed and attested) | CycloneDX JSON | release asset |
 | SPDX SBOM | what a scanner finds in the built image, one document per platform | in-toto attestation | image index |
 | Reproducible double-build | the release pipeline builds twice in clean trees and fails on any digest drift | release-gate check | binaries and jar |
@@ -49,29 +53,58 @@ via GitHub's issuer.
 > inclusion proof; a bundle missing the timestamp fails closed. Both are
 > documented accepted limits, see the [trust model](trust-model.md).
 
+## Release assets
+
+A binary is named `<bin>-<version>-<os>-<arch>`. The jar and the Dashboard
+bundle run on any platform, so they carry no `<os>-<arch>`:
+
+| Repository | Artifact | SBOM |
+|---|---|---|
+| `SessionLayer/ControlPlane` | `controlplane-<version>.jar` | `controlplane-<version>-sbom.cdx.json` |
+| `SessionLayer/Gateway` | `sessionlayer-gateway-<version>-linux-amd64` | `sessionlayer-gateway-<version>-linux-amd64.cdx.json` |
+| `SessionLayer/Agent` | `sessionlayer-agent-<version>-linux-amd64` | `sessionlayer-agent-<version>-linux-amd64.cdx.json` |
+| `SessionLayer/Dashboard` | `dashboard-<version>-dist.tgz` | `dashboard-<version>-sbom.cdx.json` |
+
+Every release also carries:
+
+- `SHA256SUMS`, the checksums of the artifact and its SBOM;
+- a `<file>.sigstore.json` cosign bundle beside each of those three files;
+- one provenance bundle covering all three, named after the artifact's base
+  name: `controlplane-<version>.provenance.sigstore.json`,
+  `sessionlayer-gateway-<version>.provenance.sigstore.json`,
+  `sessionlayer-agent-<version>.provenance.sigstore.json` or
+  `dashboard-<version>.provenance.sigstore.json`.
+
 ## Cutting a release
 
-Each repo's `.github/workflows/release.yml` triggers on
-`push: tags: ['v*']`. The tag push is the entire trigger; there is no
-separate "release" button or manual dispatch. Before tagging:
+Each repo's `.github/workflows/release.yml` releases the version a `v*` tag
+names, and the tag push is the trigger. A manual run (`workflow_dispatch`) is
+a dry run of the version in the manifest: every build, gate and preflight
+check runs, and nothing is signed, attested, created or pushed. Run it before
+you tag.
 
-1. Bump the package's own version to match the tag you're about to push
-   (`Agent`/`Gateway`: `Cargo.toml`'s `[package] version` /
-   `[workspace.package] version`; `ControlPlane`: `pom.xml`'s
-   `<version>`; `Dashboard`: `package.json`'s `version`), in
-   the same PR as any other pre-flight fix, merged on green `ci.yml` first.
-   Nothing currently gates on this at release time, and a forgotten bump is
-   not purely cosmetic. cosign identity verification keys off the signed git
-   tag alone, so a version mismatch never weakens it. The Agent's
-   anti-rollback check is different: the candidate's version comes from the
-   signed tag (`VerifiedRelease.version`, parsed out of the certificate SAN),
-   but the floor a candidate must beat is the *running* binary's own embedded
-   `CARGO_PKG_VERSION`, unless `--current-version` overrides it. A forgotten
-   bump therefore ships a binary whose real anti-rollback floor is older than
-   its tag implies, silently widening the range of versions a node would
-   accept a downgrade to. Keeping the embedded version and the tag in
-   lockstep, which is exactly what this step asks for, is what keeps that
-   floor honest.
+The pipeline stops at the first failing job:
+
+| Job | What it does |
+|---|---|
+| `preflight` | The tag is `vX.Y.Z`, or `vX.Y.Z` with `-alpha.N`, `-beta.N` or `-rc.N`, and above every other `v*` tag. The manifest version (`pom.xml`, `Cargo.toml` or `package.json`) equals it, the chart's `version` equals it, and the chart's `appVersion` is the tag. No image or chart exists for it yet. |
+| `release` | Builds the artifact twice and fails on any digest drift, checks that the artifact embeds the tag's version, writes the SBOM and `SHA256SUMS`, signs each, attests provenance over all three, verifies them the way an operator does, and uploads them to a draft release. |
+| `image` | Pushes the multi-arch image as exactly the tag, signs it, and attests its provenance. |
+| `verify` | Checks the image's signatures (the index and every platform manifest), its provenance pinned to this workflow and tag, a non-empty SBOM per platform, exactly `amd64` and `arm64`, the version label and the version the binary or jar reports, exact-version tags only in the repository, and an anonymous pull. |
+| `chart` | Pushes the Helm chart to `oci://ghcr.io/sessionlayer/charts` and signs it. |
+| `verify-chart` | Checks the chart's signature, that its version resolves to the pushed digest, and an anonymous `helm pull`. |
+| `publish` | Turns the draft into the release. A prerelease tag (`-alpha.N`, `-beta.N`, `-rc.N`) is published as a prerelease and never as latest. |
+
+Before tagging:
+
+1. Bump the manifest version, the chart's `version` and its `appVersion` in
+   one PR, merged on green `ci.yml`. `ci.yml` runs the same version check on
+   every change, so a bump that misses a file fails at review, and the
+   `preflight` job refuses it again at release time. The check is not
+   cosmetic for the Agent: its anti-rollback floor is the *running* binary's
+   embedded version, unless `--current-version` overrides it, so a binary
+   whose embedded version lagged its tag would accept a wider range of
+   downgrades than the tag implies.
 2. For `ControlPlane`, keep the pinned Corretto build (`CORRETTO_VERSION` and
    `CORRETTO_SHA256` in `release.yml`) in lockstep with any deliberate bump, and
    in lockstep with `deploy/Dockerfile`: a floating minor version drifts the
@@ -81,21 +114,25 @@ separate "release" button or manual dispatch. Before tagging:
    express a Corretto build exactly - it parses the version as SemVer and
    Corretto's is five parts.
 3. `git tag -a vX.Y.Z -m "..." && git push origin vX.Y.Z`, then watch the
-   `release` workflow run to completion and confirm the GitHub Release has
-   every expected artifact attached (see the per-repo asset list in
-   "Verify any release artifact" below).
-4. If the run fails, do not try to delete or re-push the tag. You are not
-   only trusting yourself to follow that discipline: every repo carries a
-   `protect-release-tags` ruleset (`refs/tags/v*`, blocking `update` and
-   `deletion`, no bypass actors, including admins) that makes GitHub itself
-   refuse it. Annotated tags are the trust anchor cosign/attestation
-   verification checks against, and a tag that could be silently moved
-   after the fact would defeat the point of a signed release. Fix the root
-   cause on `main` (normal PR, green `ci.yml`), then cut the next patch tag
-   (`vX.Y.(Z+1)`). A failed tag with no (or an incomplete) GitHub Release
-   attached is expected to be left in place: it is the pipeline's own
-   record that a defect was caught before anyone could have trusted it, not
-   something to hide.
+   `release` workflow run to completion. Until `publish` runs, the release is
+   a draft that only accounts with push access can see.
+4. If the run fails, fix the root cause on `main` (normal PR, green `ci.yml`)
+   and cut the next version. One version is one set of bytes: a job that
+   creates something (a release, an image tag, a chart version) refuses to run
+   when it already exists, so a failed release is never repaired in place.
+   The verify jobs create nothing, so re-running a failed run's failed jobs is
+   how it continues once the cause was outside the pipeline, such as a new
+   GHCR package that the owner had not yet made public. Do not try to delete
+   or re-push the tag: every repo carries a `protect-release-tags` ruleset
+   (`refs/tags/v*`, blocking `update` and `deletion`, no bypass actors,
+   including admins) that makes GitHub itself refuse it. A failed tag, and the
+   draft it may leave, are the pipeline's own record that a defect was caught
+   before anyone could have trusted it.
+
+Every repository also has GitHub's immutable releases enabled. Once a release
+is published, its assets cannot be added, changed or deleted, and its tag
+cannot be moved. A draft can still change, which is why the pipeline uploads
+to a draft and publishes only after everything has been verified.
 
 > **Note:** tag protection makes a published `vX.Y.Z` tag immutable, once
 > it exists, it cannot be moved to point at different bytes or deleted and
@@ -112,50 +149,66 @@ separate "release" button or manual dispatch. Before tagging:
 
 ## Verify any release artifact
 
-With the GitHub CLI, against the repository's attestations. `v0.0.2` in every
-command on this page is the release tag you downloaded; substitute the one you
-are installing. The bare form below only confirms the attestation traces back
-to some workflow in `SessionLayer/Agent`. Pin the exact tag and workflow with
-`--cert-identity`/`--source-ref` (or `--signer-workflow`) for the strict
-check a real install should use:
+The commands on this page use `v1.0.0` as the release tag; substitute the one
+you are installing. Download the artifact, its `.sigstore.json` bundle, and
+`SHA256SUMS` with its bundle from the GitHub Release. Then verify with the
+GitHub CLI, against the repository's attestations, pinned to the release
+workflow and the tag. The bare `gh attestation verify <file> --repo
+SessionLayer/Agent` form only confirms that some workflow in that repository
+attested the file; a real install uses the strict form:
 
 ```bash
-gh attestation verify sessionlayer-agent --repo SessionLayer/Agent
+TAG=v1.0.0
+ASSET=sessionlayer-agent-${TAG#v}-linux-amd64
 
-# strict: pin the exact release identity, not any workflow in this repo
-gh attestation verify sessionlayer-agent --repo SessionLayer/Agent \
-  --cert-identity "https://github.com/SessionLayer/Agent/.github/workflows/release.yml@refs/tags/v0.0.2" \
-  --cert-oidc-issuer "https://token.actions.githubusercontent.com" \
-  --source-ref "refs/tags/v0.0.2"
+gh attestation verify "$ASSET" --repo SessionLayer/Agent \
+  --signer-workflow SessionLayer/Agent/.github/workflows/release.yml \
+  --source-ref "refs/tags/$TAG"
 ```
 
 Or with cosign, pinning the exact workflow identity the release pipeline
 signs as:
 
 ```bash
-cosign verify-blob sessionlayer-agent \
-  --bundle sessionlayer-agent.cosign.sigstore.json \
-  --certificate-identity "https://github.com/SessionLayer/Agent/.github/workflows/release.yml@refs/tags/v0.0.2" \
+cosign verify-blob "$ASSET" \
+  --bundle "$ASSET.sigstore.json" \
+  --certificate-identity "https://github.com/SessionLayer/Agent/.github/workflows/release.yml@refs/tags/$TAG" \
   --certificate-oidc-issuer "https://token.actions.githubusercontent.com"
-# Verified OK
+```
+
+```text
+Verified OK
 ```
 
 Both commands reject what they should: a byte-flipped copy of the binary
 fails cosign's signature check, and re-running either command with a
-different repo/tag in `--certificate-identity`/`--cert-identity` fails the
-identity match (`no matching CertificateIdentity found`) rather than
-silently passing.
+different repo or tag in the identity or `--source-ref` fails the identity
+match rather than silently passing.
 
 The same pattern applies to the Gateway, Control Plane, and Dashboard
-artifacts and their SBOMs (adjust repo, artifact, and tag).
+artifacts and their SBOMs: change the repository and the file name from
+[Release assets](#release-assets).
 
-> **Note:** the Agent's and Gateway's release assets also include a
-> `SHA256SUMS` file. It is neither signed nor attested: a plain-text
-> checksum list is exactly as forgeable as the binary next to it, so it
-> catches accidental transfer corruption, not tampering. Verifying against
-> `SHA256SUMS` is not a substitute for the `gh attestation verify` /
-> `cosign verify-blob` commands above; use it only as a quick corruption
-> check on top of them, never instead of them.
+`SHA256SUMS` is signed and attested like the artifacts, so one verified
+signature on it, followed by a checksum check, covers every file it lists:
+
+```bash
+cosign verify-blob SHA256SUMS \
+  --bundle SHA256SUMS.sigstore.json \
+  --certificate-identity "https://github.com/SessionLayer/Agent/.github/workflows/release.yml@refs/tags/$TAG" \
+  --certificate-oidc-issuer "https://token.actions.githubusercontent.com"
+sha256sum -c SHA256SUMS
+```
+
+```text
+Verified OK
+sessionlayer-agent-1.0.0-linux-amd64: OK
+sessionlayer-agent-1.0.0-linux-amd64.cdx.json: OK
+```
+
+Verify the signature before trusting the checksums. An unverified
+`SHA256SUMS` is exactly as forgeable as the files next to it, and
+`sha256sum -c` against it proves only that the two agree.
 
 ## Verify a container image
 
@@ -164,11 +217,12 @@ there is nothing to download first: resolve the tag to a digest, then check
 everything against that digest.
 
 ```bash
-DIGEST=$(docker buildx imagetools inspect ghcr.io/sessionlayer/gateway:v0.0.2 \
+TAG=v1.0.0
+DIGEST=$(docker buildx imagetools inspect "ghcr.io/sessionlayer/gateway:$TAG" \
   --format '{{json .Manifest}}' | jq -r .digest)
 
 cosign verify "ghcr.io/sessionlayer/gateway@$DIGEST" \
-  --certificate-identity "https://github.com/SessionLayer/Gateway/.github/workflows/release.yml@refs/tags/v0.0.2" \
+  --certificate-identity "https://github.com/SessionLayer/Gateway/.github/workflows/release.yml@refs/tags/$TAG" \
   --certificate-oidc-issuer "https://token.actions.githubusercontent.com"
 ```
 
@@ -183,7 +237,9 @@ commit that produced this exact digest:
 
 ```bash
 gh attestation verify "oci://ghcr.io/sessionlayer/gateway@$DIGEST" \
-  --repo SessionLayer/Gateway
+  --repo SessionLayer/Gateway \
+  --signer-workflow SessionLayer/Gateway/.github/workflows/release.yml \
+  --source-ref "refs/tags/$TAG"
 ```
 
 > **Note:** if `docker buildx imagetools inspect` cannot read the index, log
@@ -235,14 +291,41 @@ The Helm charts take that digest directly as `image.digest`, which wins over
 
 > **Warning:** the release pushes the image before it verifies it. A run that
 > fails its own verification step therefore leaves an image in the registry
-> that the pipeline refused to certify, under a tag that exists. That the tag
-> resolves is not evidence of anything; the `cosign verify` above is.
+> that the pipeline refused to certify, under a tag that exists, while the
+> GitHub Release stays a draft and no chart is pushed. That the tag resolves
+> is not evidence of anything; the `cosign verify` above is.
 
 The verification the release runs on itself asserts values rather than exit
-codes: at least one signature returned, `gh attestation verify` passing, the
-index containing exactly `amd64` and `arm64`, and an SBOM attestation with a
-non-zero component count. Each is the check that would catch an empty index,
-an unsigned image, or an SBOM with nothing in it.
+codes: at least one signature on the index and on every platform manifest,
+`gh attestation verify` passing for this workflow and tag, the index
+containing exactly `amd64` and `arm64`, an SBOM attestation with a non-zero
+component count for every platform, and the tag's version in each platform's
+label and in what its binary or jar reports. Each is the check that would
+catch an empty index, an unsigned image, an SBOM with nothing in it, or an
+image built from the wrong version.
+
+## Verify a Helm chart
+
+A chart is an OCI artifact signed by the same release workflow as the image,
+so it verifies the same way: resolve its version (the tag without the `v`) to
+a digest, then verify that digest. `helm` prints the digest of every OCI chart
+it reads:
+
+```bash
+TAG=v1.0.0
+CHART=oci://ghcr.io/sessionlayer/charts/sessionlayer-gateway
+
+CHART_DIGEST=$(helm show chart "$CHART" --version "${TAG#v}" 2>&1 \
+  | sed -n 's/^Digest: *//p')
+
+cosign verify "ghcr.io/sessionlayer/charts/sessionlayer-gateway@$CHART_DIGEST" \
+  --certificate-identity "https://github.com/SessionLayer/Gateway/.github/workflows/release.yml@refs/tags/$TAG" \
+  --certificate-oidc-issuer "https://token.actions.githubusercontent.com"
+```
+
+The chart's own default image is the release tag, and `image.digest` is how
+you pin the image digest you verified above. The chart and the image are
+separate signatures: verify both.
 
 ## The Agent: verify-before-run and verify-before-update
 
@@ -250,8 +333,9 @@ The Agent runs on every node, so it gets the strongest treatment: a
 built-in offline verifier that checks a candidate binary against a pinned
 Sigstore trust root, with no network access, failing closed on any miss.
 What it enforces, in order: the signing certificate chains to the pinned
-Fulcio roots (and carried a Certificate Transparency proof when the trust
-root pins CT keys); a pinned-key Rekor signed timestamp proves the signing
+Fulcio roots and carries a Certificate Transparency proof (a trust root that
+pins no CT-log keys is refused outright, so the check cannot be switched off
+by omission); a pinned-key Rekor signed timestamp proves the signing
 was logged (and is the only clock the verifier trusts); the identity
 matches the `SessionLayer/Agent` release workflow policy exactly; and both
 the signature and the provenance bind the candidate's exact digest.
@@ -284,26 +368,33 @@ failing means its local file is corrupt or missing.)
 
 ### 2. Verify a downloaded binary
 
+The verifier takes the binary, its cosign bundle and the release's provenance
+bundle, all three from the GitHub Release:
+
 ```bash
 sessionlayer-agent verify \
-  --binary        ./sessionlayer-agent \
-  --blob-bundle   ./sessionlayer-agent.cosign.sigstore.json \
-  --provenance    ./sessionlayer-agent.provenance.sigstore.json \
+  --binary        ./sessionlayer-agent-1.0.0-linux-amd64 \
+  --blob-bundle   ./sessionlayer-agent-1.0.0-linux-amd64.sigstore.json \
+  --provenance    ./sessionlayer-agent-1.0.0.provenance.sigstore.json \
   --trusted-root  ./trusted_root.json
-# exit 0 = trusted; exit 2 = REFUSED, do not run it
 ```
 
-A tampered binary, a signature from the wrong repository or workflow, a
-forged chain, or a timestamp not bound to this artifact all exit 2.
+```text
+VERIFIED sha256:<digest> identity=https://github.com/SessionLayer/Agent/.github/workflows/release.yml@refs/tags/v1.0.0
+```
+
+Exit 0 means trusted. Exit 2 means `REFUSED`: do not run it. A tampered
+binary, a signature from the wrong repository or workflow, a forged chain, or
+a timestamp not bound to this artifact all exit 2.
 
 ### 3. Update through the verifier
 
 ```bash
 sessionlayer-agent update \
-  --candidate     ./sessionlayer-agent.new \
+  --candidate     ./sessionlayer-agent-1.0.1-linux-amd64 \
   --install-to    /usr/local/bin/sessionlayer-agent \
-  --blob-bundle   ./sessionlayer-agent.new.cosign.sigstore.json \
-  --provenance    ./sessionlayer-agent.new.provenance.sigstore.json \
+  --blob-bundle   ./sessionlayer-agent-1.0.1-linux-amd64.sigstore.json \
+  --provenance    ./sessionlayer-agent-1.0.1.provenance.sigstore.json \
   --trusted-root  ./trusted_root.json
 ```
 
@@ -327,27 +418,36 @@ sessionlayer-agent run --node-name web-02 \
   --cp-endpoint https://cp.example.com:9443 \
   --bootstrap-ca-file /etc/sessionlayer/cp-ca.pem \
   --verify-self \
-  --self-blob-bundle   /etc/sessionlayer/agent.cosign.sigstore.json \
+  --self-blob-bundle   /etc/sessionlayer/agent.sigstore.json \
   --self-provenance    /etc/sessionlayer/agent.provenance.sigstore.json \
   --self-trusted-root  /etc/sessionlayer/trusted_root.json
 ```
 
-With `--verify-self`, a binary that was tampered with after install never
-gets as far as loading a credential: startup fails closed (exit 2). Bake
-these flags into your unit file or DaemonSet; alert on exit code 2 (see the
+The two `--self-*` bundles are the binary's own `.sigstore.json` and the
+release's provenance bundle, copied to those paths at install. With
+`--verify-self`, a binary that was tampered with after install never gets as
+far as loading a credential: startup fails closed with exit 1 and the log line
+`self-verification failed - refusing to run (verify-before-run)`. Exit 1 also
+covers ordinary startup failures, so alert on that line rather than on the
+exit code alone. Bake these flags into your unit file or DaemonSet (see the
 [Agent runbook](../operations/agent-runbook.md) for the full exit-code
 contract).
 
 For a private Sigstore deployment, the pinned identity policy (issuer,
-workflow SAN, source repository) is overridable via the `--expect-*` flags.
-Run `sessionlayer-agent verify --help` for the set.
+workflow SAN, source repository) is overridable on `verify` with the
+`--expect-*` flags. A private Sigstore that runs no CT log also needs
+`--no-require-ct`, which `verify` accepts only together with an `--expect-*`
+flag: the pinned SessionLayer identity always requires CT. A relaxed check
+prints `ct=not-required` at the end of its `VERIFIED` line, so it cannot pass
+for the default one. Run `sessionlayer-agent verify --help` for the set.
 
 ## Reproducing a build independently
 
 Each release's double-build gate proves the pipeline reproduces itself; to
-reproduce independently, match the documented preconditions: the pinned
-Rust toolchain (1.95.0) and committed lockfile with `--locked`, the release
-tag's commit timestamp as `SOURCE_DATE_EPOCH`, the same `protoc` version,
+reproduce independently, match the documented preconditions: the Rust
+toolchain `rust-toolchain.toml` pins at the release tag and the committed
+lockfile with `--locked`, the release tag's commit timestamp as
+`SOURCE_DATE_EPOCH`, the same `protoc` version,
 **the same base image the release workflow ran on** (`ubuntu-latest`,
 currently Ubuntu 24.04 "noble"), and (for the Control Plane jar) the pinned
 Corretto JDK build. Path remapping for the workspace, the cargo registry,
@@ -381,9 +481,10 @@ by a gate.
 > one than cross-environment reproducibility.
 
 A recipe that reproduces the Agent's release digest exactly: `ubuntu:24.04`
-with `build-essential` and `protobuf-compiler`, rustup `1.95.0` (minimal
-profile), `SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)` at the release tag,
-then `cargo build --release --locked --bin sessionlayer-agent`.
+with `build-essential` and `protobuf-compiler`, the rustup toolchain
+`rust-toolchain.toml` pins at the tag (minimal profile),
+`SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)` at the release tag, then
+`cargo build --release --locked --bin sessionlayer-agent`.
 
 > **Note:** `build.rs` (tonic-prost-build) generates code under `OUT_DIR`,
 > which lives under the target directory, not under the checkout root, and a
