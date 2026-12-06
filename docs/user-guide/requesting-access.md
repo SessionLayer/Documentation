@@ -73,8 +73,9 @@ OIDC identities; the evaluation stack stands in a service account for
 `bob@example.com` (this half is an admin's job in production):
 
 ```bash
-TOKEN=$(curl -s http://127.0.0.1:8080/v1/oauth2/token -H 'Content-Type: application/json' \
-  -d '{"grant_type":"client_credentials","client_id":"quickstart-admin","client_secret":"quickstart-admin-dev-secret"}' | jq -r .access_token)
+TOKEN=$(curl -s -u quickstart-admin:quickstart-admin-dev-secret \
+  --data-urlencode grant_type=client_credentials \
+  http://127.0.0.1:8080/v1/oauth2/token | jq -r .access_token)
 SA_ID=$(curl -s -X POST http://127.0.0.1:8080/v1/service-accounts \
   -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
   -d '{"name":"bob@example.com","description":"quickstart JIT requester"}' | jq -r .id)
@@ -109,8 +110,9 @@ docker compose exec -T client ssh -p 2222 -i /root/.ssh/id_bob -o IdentitiesOnly
 Now act as Bob: mint his own API token and submit the request:
 
 ```bash
-BOB_TOKEN=$(curl -s http://127.0.0.1:8080/v1/oauth2/token -H 'Content-Type: application/json' \
-  -d "{\"grant_type\":\"client_credentials\",\"client_id\":\"bob@example.com\",\"client_secret\":\"$BOB_SECRET\"}" | jq -r .access_token)
+BOB_TOKEN=$(curl -s -u "bob@example.com:$BOB_SECRET" \
+  --data-urlencode grant_type=client_credentials \
+  http://127.0.0.1:8080/v1/oauth2/token | jq -r .access_token)
 REQ_ID=$(curl -s -X POST http://127.0.0.1:8080/v1/jit-requests \
   -H "Authorization: Bearer $BOB_TOKEN" -H 'Content-Type: application/json' \
   -d "{\"targetNodeId\":\"$NODE_ID\",\"principal\":\"dba\",\"reason\":\"investigating the quickstart database\"}" | jq -r .id)
@@ -122,8 +124,9 @@ The request is `PENDING_APPROVAL`. Approve it as the admin (a different
 identity; the requester's own token would be refused):
 
 ```bash
-TOKEN=$(curl -s http://127.0.0.1:8080/v1/oauth2/token -H 'Content-Type: application/json' \
-  -d '{"grant_type":"client_credentials","client_id":"quickstart-admin","client_secret":"quickstart-admin-dev-secret"}' | jq -r .access_token)
+TOKEN=$(curl -s -u quickstart-admin:quickstart-admin-dev-secret \
+  --data-urlencode grant_type=client_credentials \
+  http://127.0.0.1:8080/v1/oauth2/token | jq -r .access_token)
 curl -s -X POST "http://127.0.0.1:8080/v1/jit-requests/$REQ_ID/approve" \
   -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
   -d '{"reason":"approved for the quickstart walkthrough"}' | jq '{state, grantExpiresAt}'

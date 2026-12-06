@@ -422,9 +422,10 @@ curl -s -u installer https://cp.example.com/v1/service-accounts/$SA_ID/credentia
   -d '{ "credentialType": "client_secret" }'
 ```
 
-The secret comes back exactly once. For a long-lived integration prefer
-`private_key_jwt` or `mtls`, which keep no shared secret at rest, and
-[Authentication](../admin-guides/authentication.md) shows both. This one step
+The secret comes back exactly once, and it stops working after 90 days unless
+you set `ttlSeconds` (at most 365 days). For a long-lived integration prefer
+`private_key_jwt`, which keeps no shared secret at rest;
+[Authentication](../admin-guides/authentication.md) shows it. This one step
 is a shell prompt on install day, where signing a JWT to obtain your first
 token is circular, so `client_secret` is the practical choice here even though
 it is the weaker one in steady state.
@@ -445,14 +446,14 @@ its id. That looks wrong and is not: platform RBAC understands `user` and
 `group` only, and a machine token's identity is the account name, so `user` is
 the kind that matches it.
 
-Exchange the credential for a bearer token, using the account's name as
-`client_id`:
+Exchange the credential for a bearer token. The token endpoint takes a form
+body, and the account authenticates with HTTP Basic, its name as the user and
+the secret as the password. Replace `<secret>` with the secret returned above:
 
 ```bash
-TOKEN=$(curl -s https://cp.example.com/v1/oauth2/token \
-  -H "Content-Type: application/json" \
-  -d '{ "grant_type": "client_credentials", "client_id": "platform-admin-bot",
-        "client_secret": "<the secret returned once>" }' | jq -r .access_token)
+TOKEN=$(curl -s -u 'platform-admin-bot:<secret>' \
+  --data-urlencode grant_type=client_credentials \
+  https://cp.example.com/v1/oauth2/token | jq -r .access_token)
 ```
 
 That `$TOKEN` is what every other guide expects.

@@ -87,8 +87,9 @@ plus entries for the namespace operations it saw (`rename`, `remove`,
 transfer's entries have the same shape):
 
 ```bash
-TOKEN=$(curl -s http://127.0.0.1:8080/v1/oauth2/token -H 'Content-Type: application/json' \
-  -d '{"grant_type":"client_credentials","client_id":"quickstart-admin","client_secret":"quickstart-admin-dev-secret"}' | jq -r .access_token)
+TOKEN=$(curl -s -u quickstart-admin:quickstart-admin-dev-secret \
+  --data-urlencode grant_type=client_credentials \
+  http://127.0.0.1:8080/v1/oauth2/token | jq -r .access_token)
 SESSION=$(curl -s "http://127.0.0.1:8080/v1/sessions" -H "Authorization: Bearer $TOKEN" \
   | jq -r '.items | sort_by(.startedAt) | last | .id')
 until curl -s "http://127.0.0.1:8080/v1/audit-events?correlationId=$SESSION" -H "Authorization: Bearer $TOKEN" \

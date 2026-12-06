@@ -167,7 +167,7 @@ curl -s https://cp.example.com/v1/service-accounts \
   -H "Idempotency-Key: sa-deploy-bot-1" \
   -d '{ "name": "deploy-bot" }'
 
-# SA_ID is the id from the response above. Prefer private_key_jwt or mTLS;
+# SA_ID is the id from the response above. Prefer private_key_jwt;
 # publicKeyPem is the client's PUBLIC key, the private half never leaves it.
 curl -s https://cp.example.com/v1/service-accounts/$SA_ID/credentials \
   -H "Authorization: Bearer $TOKEN" \
@@ -175,7 +175,6 @@ curl -s https://cp.example.com/v1/service-accounts/$SA_ID/credentials \
   -d '{ "credentialType": "private_key_jwt", "publicKeyPem": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEexampleOnlyNotARealKey=\n-----END PUBLIC KEY-----" }'
 
 curl -s https://cp.example.com/v1/oauth2/token \
-  -H "Content-Type: application/x-www-form-urlencoded" \
   --data-urlencode "grant_type=client_credentials" \
   --data-urlencode "client_id=deploy-bot" \
   --data-urlencode "client_assertion_type=urn:ietf:params:oauth:client-assertion-type:jwt-bearer" \
@@ -183,28 +182,73 @@ curl -s https://cp.example.com/v1/oauth2/token \
 ```
 
 `$SIGNED_JWT` is a JWT your client signs with its private key (RFC 7523);
-most OAuth libraries produce it directly. Three credential types exist:
-`private_key_jwt` and `mtls` (preferred, no shared secret at rest) and
-`client_secret` (accepted but discouraged; the raw secret is shown once).
+most OAuth libraries produce it directly. Its `iss` and `sub` are the service
+account name, its `aud` is the Control Plane's issuer identifier and nothing
+else, it carries a unique `jti` (each is accepted once), and its `exp` is at
+most five minutes away (`sessionlayer.machine.max-assertion-age`). Sign it with
+an asymmetric algorithm that matches the key (`ES256`, `PS256`, `RS256` and
+their larger variants), and set the header `typ` to
+`client-authentication+jwt`.
+
+`private_key_jwt` needs `sessionlayer.machine.issuer` set to this Control
+Plane's own `https` URL, with no path, for example `https://cp.example.com`.
+That value is the assertion's `aud`, and the Control Plane then publishes it in
+RFC 8414 metadata at `/.well-known/oauth-authorization-server`, where OAuth
+libraries discover the token endpoint. With the default issuer
+(`sessionlayer://cp`) the metadata is a `404`, every assertion is refused as
+`invalid_client`, and the Control Plane warns at startup.
+
+A `client_secret` credential authenticates with HTTP Basic
+(`client_secret_basic`), the account name as the user:
+
+```bash
+curl -s -u "deploy-bot:$CLIENT_SECRET" \
+  --data-urlencode grant_type=client_credentials \
+  https://cp.example.com/v1/oauth2/token
+```
+
+```json
+{"access_token":"eyJhbGciOiJIUzI1NiJ9.example","token_type":"Bearer","expires_in":300}
+```
+
+The token endpoint follows RFC 6749: the body is
+`application/x-www-form-urlencoded`, and a JSON body is refused. Sending
+`client_id` and `client_secret` as form fields (`client_secret_post`) also
+works. Use one client-authentication method per request; mixing them is
+refused. A refusal is the RFC 6749 §5.2 error object, such as
+`{"error":"invalid_client"}`: `401` for a failed client authentication, `400`
+otherwise. A rate-limited source gets a `429` problem document instead. The
+response never says which check failed; the `machine.token.issue` audit event
+records it.
+
+Two credential types exist: `private_key_jwt` (preferred, no shared secret at
+rest) and `client_secret` (accepted but discouraged; the raw secret is shown
+once). Every credential expires. A `client_secret` lives 90 days by default and
+at most 365; a `private_key_jwt` credential lives 365 days by default, and has
+no expiry only when issued with `"nonExpiring": true`. Rotate by overlap: issue
+the new credential, deploy it, then revoke the old one.
+`GET /v1/service-accounts/{serviceAccountId}/credentials` marks a credential
+with under 14 days left as `expiringSoon`.
+
 Service accounts are first-class RBAC principals: bind them platform roles
 like any user, and target them in data-plane rules for machine SSH.
 Revocation is immediate for new sessions.
 
 ## REST API authentication schemes
 
-The Control Plane API accepts exactly three first-class schemes:
+The Control Plane API accepts exactly two first-class schemes, both bearer
+tokens:
 
 | Scheme | Use |
 |---|---|
 | OIDC bearer JWT | humans (the Dashboard's tokens) |
-| mTLS client certificate | platform components and pre-provisioned automation |
 | OAuth client-credentials bearer | service accounts |
 
 > **Warning:** HTTP Basic is not a first-class scheme and is off by
-> default. It can be explicitly enabled only behind mTLS plus an IP
-> allow-list as a narrow bootstrap escape hatch, and the server warns loudly
-> at startup when it is. Treat it as a discouraged last resort, never a
-> supported mode.
+> default. It can be explicitly enabled only for a source-CIDR allow-list,
+> as a narrow bootstrap escape hatch, and the server warns at every startup
+> while it is on. Treat it as a discouraged last resort, never a supported
+> mode.
 
 ## First-admin bootstrap
 

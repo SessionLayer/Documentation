@@ -6,10 +6,11 @@ authoritative contract is `contracts/openapi/openapi.yaml` in the ControlPlane r
 This page restates the contract by hand, and nothing compares the two - if you change an
 operation, change both.
 
-> **Note:** three implemented routes sit outside the contract.
-> Two OIDC browser pages (`GET /v1/auth/verify`, `GET /v1/auth/callback`) and the OIDC back-channel
-> logout webhook (`POST /v1/auth/backchannel-logout`) return non-JSON, protocol-mandated shapes a
-> codegen contract doesn't model well. The first-admin claim call is no longer among them: the
+> **Note:** some implemented routes sit outside the contract.
+> The OIDC browser pages (`GET` and `POST /v1/auth/verify`, `POST /v1/auth/verify/confirm`,
+> `GET /v1/auth/callback`) and the OIDC back-channel logout webhook
+> (`POST /v1/auth/backchannel-logout`) return non-JSON, protocol-mandated shapes a codegen contract
+> doesn't model well. The first-admin claim call is no longer among them: the
 > contract models it, and it is documented below like any other operation.
 
 ## Conventions
@@ -24,20 +25,21 @@ protocols follow.
 
 ### Authentication
 
-The API accepts three first-class authentication schemes. HTTP Basic is deliberately not one of them
-(a discouraged escape hatch exists behind `sessionlayer.rest-security.basic-auth.*`, see
-[Control Plane configuration](config-control-plane.md)).
+The API accepts two first-class authentication schemes, both bearer tokens. HTTP Basic is
+deliberately not one of them (a discouraged escape hatch exists behind
+`sessionlayer.rest-security.basic-auth.*`, see [Control Plane configuration](config-control-plane.md)).
+The REST API accepts no client certificates.
 
 | Scheme | How it works | Use it for |
 |---|---|---|
 | OIDC bearer | `Authorization: Bearer <JWT>`, an ID/JWT token validated by the Control Plane against your IdP | Humans and the Dashboard |
-| Client credentials | OAuth 2.0 client-credentials at `POST /v1/oauth2/token`, preferring a `private_key_jwt` assertion or an mTLS client certificate over a static secret | Machine consumers (automation, CI) |
-| Mutual TLS | A client certificate on the TLS connection | Machine consumers and internal callers |
+| Client credentials | `Authorization: Bearer <token>`, a Control Plane token from the OAuth 2.0 client-credentials grant at `POST /v1/oauth2/token`; see [Machine tokens](#machine-tokens) | Machine consumers (automation, CI) |
 
 Every request then passes platform RBAC: the operation's required permission (from the closed
-vocabulary below) must be granted to the caller through a role binding. Three operations sit outside
-the bearer/mTLS gate by design: the meta probes (public), the device-flow poll (the device code is
-the credential), and the token endpoint (the client authenticates itself there).
+vocabulary below) must be granted to the caller through a role binding. A few operations sit outside
+the bearer gate by design: the meta probes (public), the first-admin claim (the bootstrap credential
+is the credential), the token endpoint and its metadata (the client authenticates itself at the
+token endpoint), and the OIDC browser pages and back-channel logout webhook.
 
 ### Pagination
 
@@ -191,17 +193,42 @@ is armed again. Every attempt is audited, including one that presents a wrong cr
 
 ## Machine tokens
 
-The OAuth 2.0 client-credentials endpoint for machine consumers.
+The OAuth 2.0 token endpoint (RFC 6749 §4.4, client-credentials grant) for machine consumers.
 
 | Operation | What it does | Notes |
 |---|---|---|
 | `POST /v1/oauth2/token` | Exchange a client credential for a short-lived bearer token | Client authenticates itself; not behind the API gate |
+| `GET /.well-known/oauth-authorization-server` | RFC 8414 authorization server metadata | Public; `404` unless `sessionlayer.machine.issuer` is an `https` URL |
 
-Send `grant_type=client_credentials` with either a `client_assertion` (a signed RFC 7523 JWT,
-`client_assertion_type` set to `urn:ietf:params:oauth:client-assertion-type:jwt-bearer`) or an mTLS
-client certificate. A static `client_secret` is accepted but discouraged. The response carries
-`access_token`, `token_type`, and `expires_in`; the token resolves to a first-class RBAC principal
-defined by a [service account](#service-accounts).
+The request body is `application/x-www-form-urlencoded` with `grant_type=client_credentials`, the
+only grant type. A JSON body is refused. Parameters the endpoint does not define are ignored, an
+empty value counts as omitted, and a defined parameter sent twice is `invalid_request`. The client
+authenticates with exactly one method:
+
+| Method | How | Notes |
+|---|---|---|
+| `private_key_jwt` | `client_assertion_type=urn:ietf:params:oauth:client-assertion-type:jwt-bearer` and a `client_assertion` JWT signed with the key of one of the account's active credentials (RFC 7523) | Preferred. `iss` and `sub` are the account name; `aud` is the issuer identifier as its only value; `jti` is required and accepted once; `exp` at most `sessionlayer.machine.max-assertion-age` away. Offered only when `sessionlayer.machine.issuer` is an `https` URL. |
+| `client_secret_basic` | HTTP Basic: the account name as the user, the secret as the password | For `client_secret` credentials |
+| `client_secret_post` | `client_id` and `client_secret` form fields | Accepted; discouraged |
+
+```bash
+curl -s -u "deploy-bot:$CLIENT_SECRET" \
+  --data-urlencode grant_type=client_credentials \
+  https://cp.example.com/v1/oauth2/token
+```
+
+The response carries `access_token`, `token_type` (`Bearer`) and `expires_in`
+(`sessionlayer.machine.token-ttl`, 300 seconds by default); the token resolves to a first-class RBAC
+principal defined by a [service account](#service-accounts). No scopes are defined, so a non-empty
+`scope` is `invalid_scope`.
+
+Errors are the RFC 6749 §5.2 JSON object (`{"error":"invalid_client"}`), not a problem document:
+`400` for `invalid_request`, `unsupported_grant_type` and `invalid_scope`, and `401` with
+`WWW-Authenticate: Basic realm="sessionlayer"` for every `invalid_client`. Branch on `error`, not on
+the status. No client authentication, two methods in one request, or a `client_id` that names a
+different client than the credential is `invalid_client`; Basic together with a body
+`client_secret` is `invalid_request`. A rate-limited source gets a `429` problem document. Every
+response carries `Cache-Control: no-store`.
 
 ## OTPs and pins
 
@@ -224,24 +251,26 @@ Runtime credentials for a [service account](#service-accounts) definition.
 
 | Operation | What it does | Notes |
 |---|---|---|
-| `POST /v1/service-accounts/{serviceAccountId}/credentials` | Issue a rotatable machine credential | `user:manage`; `private_key_jwt` key/JWKS ref, mTLS cert fingerprint, or (discouraged) a generated secret returned once |
+| `GET /v1/service-accounts/{serviceAccountId}/credentials` | List the account's credentials, revoked and expired ones included | `user:manage`; metadata only |
+| `POST /v1/service-accounts/{serviceAccountId}/credentials` | Issue a rotatable machine credential | `user:manage`; a `private_key_jwt` public key (`publicKeyPem`), or (discouraged) a generated `client_secret` returned once |
 | `DELETE /v1/service-accounts/{serviceAccountId}/credentials/{credentialId}` | Revoke a credential | `user:manage`; takes effect immediately, and the account itself survives |
 
 Credentials are stored hashed or by reference. The API never returns stored secret material.
 
+Every credential expires unless issued otherwise. A `client_secret` lives 90 days by default and at
+most 365 days, and never without expiry. A `private_key_jwt` credential lives 365 days by default
+and at most 365 days, or without expiry only with `nonExpiring: true`, which the issuance audit
+event records. `ttlSeconds` sets the lifetime (1 to 31536000); a `ttlSeconds` out of range,
+`nonExpiring` on a `client_secret`, or `nonExpiring` with `ttlSeconds` is a `422`. A credential
+carries `notAfter`, and `expiringSoon` is true for an active one with under 14 days left. Rotate by
+overlap: issue the new credential, deploy it, then revoke the old one.
+
 ## Device flow
 
-The OIDC device-authorization flow (RFC 8628) that backs SSH logins when certificate, pin, and OTP
-authentication do not apply. `POST /v1/auth/device` is called by a Gateway over mTLS;
-`POST /v1/auth/device/poll` authenticates by the device code itself and is rate-limited.
-
-| Operation | What it does | Notes |
-|---|---|---|
-| `POST /v1/auth/device` | Begin a device flow bound to the SSH source context | mTLS (Gateway) |
-| `POST /v1/auth/device/poll` | Poll a device flow for completion | Public; the device code is the credential |
-
-Polling returns `pending`, then `authorized` with the resolved identity (plus a
-`sourceContextMatch` flag comparing the approving browser to the SSH source), or `denied`/`expired`.
+The OIDC device-authorization flow (RFC 8628) backs SSH logins when certificate, pin, and OTP
+authentication do not apply. It has no REST operations: the Gateway begins and polls it over the
+Control Plane's mTLS gRPC plane, and the user completes it on the browser pages at
+`/v1/auth/verify`, outside the contract (see [Authentication](../admin-guides/authentication.md)).
 
 ## Locks
 
@@ -536,13 +565,14 @@ Machine-consumer definitions. Requires `user:manage`. Issued runtime credentials
 | Operation | What it does | Notes |
 |---|---|---|
 | `GET /v1/service-accounts` | List service accounts | Cursor-paginated |
-| `POST /v1/service-accounts` | Create a definition | Bad `keyReference`/`tokenTtlSeconds` is a `422` |
+| `POST /v1/service-accounts` | Create a definition | Bad `keyReference` is a `422` |
 | `GET /v1/service-accounts/{serviceAccountId}` | Get one definition | |
 | `PUT /v1/service-accounts/{serviceAccountId}` | Update mutable fields | `name` immutable; `version` required |
 | `DELETE /v1/service-accounts/{serviceAccountId}` | Delete a definition | Issued credentials revoked separately |
 
-A definition sets the `authMethod` (`private_key_jwt`, `mtls`, or discouraged `client_secret`), a
-`keyReference`, and the issued-token TTL (`tokenTtlSeconds`).
+A definition sets the `authMethod` (`private_key_jwt`, or discouraged `client_secret`) and a
+`keyReference`. Every account's tokens live `sessionlayer.machine.token-ttl`; there is no
+per-account token TTL.
 
 ## Node policies
 
