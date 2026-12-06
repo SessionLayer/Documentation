@@ -23,7 +23,7 @@ RUN curl -fsSLO "https://github.com/${CP_REPO}/releases/download/v${CP_TAG}/cont
       --certificate-identity "https://github.com/${CP_REPO}/.github/workflows/release.yml@refs/tags/v${CP_TAG}" \
       --certificate-oidc-issuer "https://token.actions.githubusercontent.com"
 
-FROM amazoncorretto:25-headless@sha256:770e291fe5d1bc20254c49489a6762095fa93937c11fa5e7408c3a3e4e04931e
+FROM amazoncorretto:26-headless@sha256:b0da2eb05aadd56d17c7644a8f0aaa08b8de145fc64f708741fac06442bd0ef0
 ARG CP_JAR_VERSION=0.0.2
 COPY --from=fetch /dl/controlplane-${CP_JAR_VERSION}.jar /app/controlplane.jar
 EXPOSE 8080 9443
