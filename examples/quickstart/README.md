@@ -12,7 +12,7 @@ files and the test that keeps them honest. Start there.
 | `seed/` | The one-shot provisioning of everything that has no API surface (CA anchors, Gateway enrollment token, admin service account, demo customer recording key) |
 | `node/` | The node image: Debian 13 + stock OpenSSH, trusting only the session CA |
 | `client/` | A stock OpenSSH client container, so the guide never touches your host SSH setup |
-| `tools/` | `decrypt_slrec.py`, the offline decryptor for sealed (`SLREC2`) recordings, which also checks a recording against its Control Plane record; `tests/` runs the SLREC2 test vectors through it |
+| `tools/` | `decrypt_slrec.py`, the offline decryptor for sealed (`SLREC2`) recordings, which also checks a recording against its Control Plane record; `tests/` runs the SLREC2 test vectors through it, including the shared ones vendored from Contracts into `tests/vectors/` (`contracts.lock`, `scripts/vendor-contracts.sh`) |
 | `pg-init/` | Postgres first-boot init (pgcrypto) |
 | `seaweedfs/` | `s3.json`, the SeaweedFS S3 identity file holding the dev-only access key the Control Plane uses |
 
