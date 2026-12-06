@@ -412,6 +412,55 @@ A Control Plane that starts with an override in effect logs a WARN naming the en
 that outlives the test deployment it was added for is visible in the log rather than only in the
 configuration.
 
+## Vault and OpenBao CA backend (`sessionlayer.ca.vault.*`)
+
+Signs through a HashiCorp Vault or OpenBao SSH secrets engine. Unset, a `vault` CA is refused, never
+signed locally. The Control Plane only verifies an operator-owned mount and role, and calls
+`POST /v1/<mount>/sign/<role>` with the public key: it never calls `/issue`, and never creates or
+changes anything in Vault. A `vault` CA's `keyReference` is `<mount>/roles/<role>`.
+
+| Key | Type | Default | Class | Effect |
+|---|---|---|---|---|
+| `sessionlayer.ca.vault.enabled` | boolean | `false` | FROZEN | Whether the Vault backend is configured on this Control Plane. |
+| `sessionlayer.ca.vault.address` | string (URL) | none | FROZEN | The one server this Control Plane signs with, as `scheme://host[:port]` with no path: the Control Plane adds `/v1/`. Required when `enabled=true`, `https` unless `allow-insecure-endpoint` is set, and refused with userinfo in it. A `keyReference` names only a mount and role inside this server. |
+| `sessionlayer.ca.vault.namespace` | string | none | FROZEN | Vault Enterprise, HCP or OpenBao namespace, sent as `X-Vault-Namespace`. A mount is known by its full path: `ssh` in namespace `ns1` is `ns1/ssh`. |
+| `sessionlayer.ca.vault.tls.ca-file` | path | the JVM trust store | FROZEN | PEM bundle of the CAs that may issue the Vault server's TLS certificate. Refused with an `http` address. |
+| `sessionlayer.ca.vault.allow-insecure-endpoint` | boolean | `false` | INTERNAL | Allows an `http` address. Development and tests only: the token and every certificate request cross the network in the clear. |
+| `sessionlayer.ca.vault.timeout` | duration | `PT10S` | FROZEN | Bounds the connection and each whole call. Must be positive. |
+| `sessionlayer.ca.vault.auth.method` | `token` \| `approle` | `token` | FROZEN | How the Control Plane authenticates to Vault. |
+| `sessionlayer.ca.vault.auth.token` | string (secret) | none | FROZEN | `method=token`: the token. Exactly one of `token` and `token-file`. |
+| `sessionlayer.ca.vault.auth.token-file` | path | none | FROZEN | `method=token`: a file holding the token, re-read on every call, so a Vault Agent sink or a rotated mounted secret is picked up without a restart. |
+| `sessionlayer.ca.vault.auth.approle.mount` | string | `approle` | FROZEN | `method=approle`: the AppRole auth mount path. |
+| `sessionlayer.ca.vault.auth.approle.role-id` | string | none | FROZEN | `method=approle`: the role id. Required. |
+| `sessionlayer.ca.vault.auth.approle.secret-id` | string (secret) | none | FROZEN | `method=approle`: the secret id. Exactly one of `secret-id` and `secret-id-file`; it must allow repeated use. |
+| `sessionlayer.ca.vault.auth.approle.secret-id-file` | path | none | FROZEN | `method=approle`: a file holding the secret id. |
+| `sessionlayer.ca.vault.user-cert.key-id-pattern` | regex | none | FROZEN | For a user-facing CA on Vault: an anchored (`^...$`) pattern over the certificate's key id with exactly one capture group, the identity. Required before a user-facing CA can be adopted onto Vault. |
+| `sessionlayer.ca.vault.user-cert.identity-prefix` | string | empty | FROZEN | Prepended to the captured identity. At most 64 characters, no whitespace or control characters. |
+
+With `method=approle`, the Control Plane logs in for a token, caches it for three quarters of its
+lease, and logs in again on expiry or refusal. Prefer the file forms of the credentials: a value in
+a property ends up wherever the environment does. A credential file must not be readable by other
+users (mode `0600` or `0400`; a Kubernetes secret volume needs `defaultMode: 0400`); a group-readable
+file logs a warning once. No credential is ever logged or put in an error message.
+
+The minimum Vault policy is `read` on `<mount>/config/ca` and `<mount>/roles/<role>`, `update` on
+`<mount>/sign/<role>`, and on OpenBao, when the role pins an `issuer_ref`, `read` on
+`<mount>/issuer/*`.
+
+The key id Vault writes into a user certificate names the signing token, not a person: for example
+`oidc-alice@corp.example`, `userpass-bob`, and `approle` for every holder of an AppRole. The
+`key-id-pattern` is the boundary that decides which key ids become which SessionLayer identity. A key
+id that does not match, captures nothing, or is generic (`approle`, `token`, `root`, or Vault's
+default `vault-...`) resolves to no one. The role's `key_id_format` must include
+`{{token_display_name}}` and neither `{{role_name}}` nor `{{public_key_hash}}`.
+
+> **Warning:** Vault's display name is `<auth mount path>-<name>`, so a pattern that anchors only the
+> mount prefix, `^oidc-(.+)$`, also admits any auth mount whose path starts with it: an AppRole at
+> `auth/oidc-alice` signs as `oidc-alice`. Anchor the identity's own shape too, for example
+> `^oidc-([^@\s]+@corp\.example)$`, and grant `sign` on the user-facing role only to the intended
+> auth method's policy. A machine needs a role of its own whose `key_id_format` names it, such as
+> `machine-build01-{{token_display_name}}`, and a pattern that admits it.
+
 ## Next
 
 - [Gateway configuration](config-gateway.md)

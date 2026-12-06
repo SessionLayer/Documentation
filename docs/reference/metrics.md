@@ -106,6 +106,9 @@ high-cardinality, so they never appear as tags; they live on the trace instead. 
 | `sessionlayer.session.lease.reaped` | counter | none | Leaked concurrency leases released by the reaper sweep. Non-zero means Gateways are failing to report session end; investigate before trusting the concurrency count. |
 | `sessionlayer.session.lease.live` | gauge | none | Fleet-wide live (unreleased, unexpired) concurrency leases. |
 | `sessionlayer.session.lease.live.refresh.failed` | counter | none | Failed refreshes of the live-lease gauge. The gauge is stale until the next success. |
+| `sessionlayer.jit.lookup` | timer | `outcome` (`hit`/`miss`/`error`/`cancelled`) | Latency of the JIT-grant lookup on the authorize path. |
+| `sessionlayer.machine.credentials.expiring` | gauge | none | Active service-account credentials that expire within 14 days, refreshed hourly. Non-zero means a rotation is due; `GET /v1/service-accounts/{serviceAccountId}/credentials` marks them `expiringSoon`. Fleet-wide, like the lease gauge. |
+| `sessionlayer.security.alerts` | counter | `kind` (`breakglass_authenticated`/`agent_clone_detected`) | Security alerts: a break-glass credential authenticated, or an Agent presented a superseded credential generation. Every kind starts at zero, so `increase()` sees the first alert after a restart. The shipped `SecurityAlertRaised` rule pages on any increase. |
 | `sessionlayer.session.lifecycle` | counter | `rpc` (`notify_session_end`/`extend_session_lease`), `outcome` (`released`/`not_released`/`extended`/`refused`/`error`) | Session-lifecycle RPC outcomes. Lease-partition and reaped-live-lease signatures show up here. |
 
 > **Note:** `sessionlayer.session.lease.live` is a fleet-wide count and every Control Plane instance
