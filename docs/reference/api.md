@@ -101,7 +101,7 @@ rejected.
 
 | `type` | Status | Meaning |
 |---|---|---|
-| `about:blank` | `400` | The request cannot be read: malformed JSON, a wrong type or unknown enum value, a missing required field, a bad path or query parameter, an unrecognised cursor. |
+| `about:blank` | `400` | The request cannot be read: malformed JSON, a wrong type or unknown enum value, a missing required field, a bad path or query parameter, a parameter outside its allowed range (such as a `limit` or a string over its maximum length), an unrecognised cursor. |
 | `about:blank` | `401` | No credential, or one the Control Plane does not accept. The `WWW-Authenticate` challenge is kept. |
 | `about:blank` | `403` | The credential is valid, but its platform-RBAC bindings do not grant the operation. |
 | `about:blank` | `404` | The addressed resource or route does not exist. |
@@ -479,6 +479,19 @@ Platform RBAC roles: named sets of the closed platform-permission vocabulary. Re
 | `GET /v1/roles/{roleId}` | Get one role | |
 | `PUT /v1/roles/{roleId}` | Update permissions/description | `name` immutable; `version` required |
 | `DELETE /v1/roles/{roleId}` | Delete a role and cascade its bindings | Idempotent |
+
+## Group snapshots
+
+The IdP groups the Control Plane holds for each identity, which every group selector in a data-plane
+rule, lock or session-limit policy is matched against. Requires `rbac:read`.
+
+| Operation | What it does | Notes |
+|---|---|---|
+| `GET /v1/group-snapshots` | List identities' group snapshots | Cursor-paginated, ordered by identity; filters `identity` (exact) and `state` (`fresh`/`stale`) |
+
+`?state=stale` lists the identities whose membership is unknown until they sign in again. A service
+account has no entry: its membership is known to be empty. See
+[RBAC](../admin-guides/rbac.md#where-an-identitys-groups-come-from).
 
 ## Role bindings
 

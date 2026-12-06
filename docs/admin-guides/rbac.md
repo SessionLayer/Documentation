@@ -137,6 +137,12 @@ for denies, locks and limits to "matches the last asserted groups only".
 > through OIDC has no groups at all, so a group deny, lock or limit does not
 > apply to it. Use it only if every user signs in through the IdP.
 
+`GET /v1/group-snapshots` (`rbac:read`) shows what the CP holds for each
+identity: the groups, when the IdP asserted them, and whether they are still
+fresh. `GET /v1/group-snapshots?state=stale` lists the identities whose
+membership is unknown, who must sign in again before a group allow matches
+them ([API](../reference/api.md#group-snapshots)).
+
 Plan the rollout of group restrictions:
 
 > **Warning:** right after you start using group-targeted denies, locks or

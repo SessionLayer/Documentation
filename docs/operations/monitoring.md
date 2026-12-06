@@ -37,7 +37,7 @@ Both product repositories ship ready-to-use observability assets:
 
 | Asset | Where (repo path) | What it does |
 |---|---|---|
-| CP SLO alert rules | `ControlPlane/deploy/observability/prometheus-slo-rules.yaml` | pages on both SLO breaches (`SessionEstablishmentP95SloBreach`, `CaSignerAvailabilitySloBreach`), cert-sign latency (`CertSignP95SloBreach`), CA-signer fail-closed spikes (`CaSignerFailClosedSpike`), Authorize error rate over 10% (`SessionEstablishmentErrorSpike`), and no traffic (`NoAuthorizeTraffic`) |
+| CP SLO alert rules | `ControlPlane/deploy/observability/prometheus-slo-rules.yaml` | pages on both SLO breaches (`SessionEstablishmentP95SloBreach`, `CaSignerAvailabilitySloBreach`), cert-sign latency (`CertSignP95SloBreach`), CA-signer fail-closed spikes (`CaSignerFailClosedSpike`), Authorize error rate over 10% (`SessionEstablishmentErrorSpike`), no traffic (`NoAuthorizeTraffic`), and every security alert, a break-glass authentication or an Agent clone detection (`SecurityAlertRaised`) |
 | Grafana dashboard | `ControlPlane/deploy/observability/grafana-slo-dashboard.json` | RED for establishment and CA signer, Gateway session rate/error-ratio and host-verify failures, and the R2DBC pool saturation panel |
 | Span-metrics collector config | `Gateway/deploy/observability/otel-collector-spanmetrics.yaml` | turns Gateway/Agent spans into `calls_total` and `duration_milliseconds_bucket` Prometheus series |
 | Gateway RED alert rules | `Gateway/deploy/observability/prometheus-gateway-red-rules.yaml` | session error ratio (`GatewaySessionErrorRatioHigh`), host-verify failure spike (`GatewayHostVerifyFailureSpike`), node-connect p95 (`GatewayNodeConnectP95High`), dial-back errors (`AgentDialBackErrorSpike`), and no traffic (`GatewayNoSessionTraffic`) |
@@ -82,9 +82,12 @@ gRPC path is down.
 
 Break-glass used: every activation raises a high-priority alert through the
 configured alert target and lands as an ERROR-level log plus audit events.
-Page on it from your log pipeline or [SIEM forward](../admin-guides/audit.md)
-(there is deliberately no Gateway-side metric for it): a break-glass use at
-3am should wake a human even when it is legitimate.
+The shipped `SecurityAlertRaised` rule pages on it from the Control Plane's
+`sessionlayer_security_alerts_total{kind="breakglass_authenticated"}`, which
+counts before any alert sink runs, so a failed webhook still leaves the page.
+Your log pipeline or [SIEM forward](../admin-guides/audit.md) is the second
+path: a break-glass use at 3am should wake a human even when it is
+legitimate.
 
 Fail-closed fast burn: the shipped `CaSignerFailClosedSpike` rule pages
 within minutes when real sign requests start failing closed. A total signer
