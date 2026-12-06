@@ -9,3 +9,29 @@ updates:
         update-types:
           - minor
           - patch
+
+  # The quickstart's images are pinned by digest; these keep the digests current.
+  - package-ecosystem: docker
+    directories:
+      - /examples/quickstart
+      - /examples/quickstart/client
+      - /examples/quickstart/node
+      - /examples/quickstart/seed
+      - /examples/quickstart/tools
+    schedule:
+      interval: weekly
+    groups:
+      minor-and-patch:
+        update-types:
+          - minor
+          - patch
+
+  - package-ecosystem: docker-compose
+    directory: /examples/quickstart
+    schedule:
+      interval: weekly
+    groups:
+      minor-and-patch:
+        update-types:
+          - minor
+          - patch
