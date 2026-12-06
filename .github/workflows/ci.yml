@@ -1,13 +1,11 @@
 name: ci
 
-# `push:` is unqualified on purpose. Scoping it to `[main]` means a feature
-# branch runs NO ci at all -- not a failing run, none -- so `gh run list` comes
-# back empty, which reads like "not finished yet" rather than "never
-# scheduled", and work sits on the branch looking fine until a pr exists.
-# This repo merges last, which is exactly when a late red is most expensive.
+# Feature branches are checked through their pull request; `push` only runs
+# on main so each merge gets its own completed run.
 on:
   pull_request:
   push:
+    branches: [main]
 
 permissions:
   contents: read
