@@ -1,0 +1,148 @@
+name: quickstart
+
+# Runs docs/getting-started/quickstart.md as written, every command block in
+# order against the real stack, and checks each block's output against the
+# guide (scripts/run-quickstart.sh): nightly, and on every pull request that
+# touches the guide, its stack or this harness.
+on:
+  pull_request:
+    paths:
+      - docs/getting-started/quickstart.md
+      - examples/quickstart/**
+      - scripts/run-quickstart.sh
+      - .github/workflows/quickstart.yml
+  schedule:
+    - cron: "17 2 * * *"
+  workflow_dispatch:
+    inputs:
+      artifacts:
+        description: "Control Plane and Gateway from: source (built from the refs below) or release (the signed releases compose.yaml names)"
+        type: choice
+        options: [source, release]
+        default: source
+      cp_ref:
+        description: ControlPlane ref to build (source only)
+        default: main
+      gateway_ref:
+        description: Gateway ref to build (source only)
+        default: main
+
+permissions:
+  contents: read
+
+# A pull request's newer push replaces its older run. The nightly has a group of
+# its own and is never cancelled.
+concurrency:
+  group: quickstart-${{ github.event_name == 'schedule' && 'nightly' || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  quickstart:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      # source until compose.yaml's CP_TAG and GW_TAG name a published 1.x
+      # release. The only published releases, v0.0.2, predate the 1.0 REST API
+      # and write SLREC1, which the guide's decrypt step refuses. The pull request
+      # that moves those tags to 1.x changes this default to release, so the
+      # nightly and pull requests install exactly what a reader installs.
+      ARTIFACTS: ${{ inputs.artifacts || 'source' }}
+    steps:
+      - name: Checkout Documentation
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: Documentation
+
+      - name: shellcheck
+        run: >-
+          docker run --rm -v "$PWD/Documentation/scripts:/s:ro"
+          koalaman/shellcheck:v0.11.0@sha256:61862eba1fcf09a484ebcc6feea46f1782532571a34ed51fedf90dd25f925a8d
+          /s/run-quickstart.sh
+
+      - name: Checkout ControlPlane
+        if: env.ARTIFACTS == 'source'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: SessionLayer/ControlPlane
+          ref: ${{ inputs.cp_ref || 'main' }}
+          path: ControlPlane
+
+      - name: Checkout Gateway
+        if: env.ARTIFACTS == 'source'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: SessionLayer/Gateway
+          ref: ${{ inputs.gateway_ref || 'main' }}
+          path: Gateway
+
+      - name: Set up JDK 25
+        if: env.ARTIFACTS == 'source'
+        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
+        with:
+          distribution: corretto
+          java-version: "25"
+          cache: maven
+          cache-dependency-path: ControlPlane/pom.xml
+
+      - name: Install Rust toolchain
+        if: env.ARTIFACTS == 'source'
+        uses: dtolnay/rust-toolchain@6c977a6ca4077a0ceb28ffbe03f59d46e9ac8772 # pinned commit (action publishes no semver tags)
+        with:
+          toolchain: "1.97.1"
+
+      - name: Cache cargo build
+        if: env.ARTIFACTS == 'source'
+        uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+        with:
+          workspaces: Gateway
+          cache-on-failure: true
+
+      - name: Install protoc
+        if: env.ARTIFACTS == 'source'
+        uses: taiki-e/install-action@a2a5f6e99e1a31540baa0468acfa302cff0f359f # v2.86.4
+        with:
+          tool: protoc
+
+      - name: Build the Control Plane jar
+        if: env.ARTIFACTS == 'source'
+        working-directory: ControlPlane
+        run: ./mvnw -B -ntp -DskipTests package
+
+      - name: Build the Gateway binary
+        if: env.ARTIFACTS == 'source'
+        working-directory: Gateway
+        run: cargo build --release --locked --bin sessionlayer-gateway
+
+      - name: Run the quickstart
+        working-directory: Documentation
+        timeout-minutes: 35
+        run: |
+          set -euo pipefail
+          args=(--artifacts "$ARTIFACTS" --out "$RUNNER_TEMP/quickstart")
+          if [ "$ARTIFACTS" = source ]; then
+            shopt -s nullglob
+            jars=()
+            for jar in ../ControlPlane/target/controlplane-*.jar; do
+              case "$jar" in *-sources.jar|*-javadoc.jar) ;; *) jars+=("$jar") ;; esac
+            done
+            [ "${#jars[@]}" = 1 ] || { echo "expected one Control Plane jar, found: ${jars[*]}" >&2; exit 1; }
+            args+=(--cp-jar "${jars[0]}" --gateway-bin ../Gateway/target/release/sessionlayer-gateway)
+            {
+              echo "### Built from source"
+              echo "- ControlPlane \`$(git -C ../ControlPlane rev-parse HEAD)\`"
+              echo "- Gateway \`$(git -C ../Gateway rev-parse HEAD)\`"
+            } >>"$GITHUB_STEP_SUMMARY"
+          fi
+          scripts/run-quickstart.sh "${args[@]}"
+
+      - name: Upload the run's outputs and compose logs
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: quickstart-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/quickstart
+            !${{ runner.temp }}/quickstart/work
+            !${{ runner.temp }}/quickstart/images/*/dl
+          if-no-files-found: ignore
+          retention-days: 14
