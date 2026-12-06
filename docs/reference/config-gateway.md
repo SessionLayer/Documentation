@@ -131,7 +131,7 @@ line for the host CA; see [SSH access](../user-guide/ssh-access.md).
 | `ssh.inner.window_bytes` | int (bytes) | `2097152` | Inner-channel initial flow-control window. |
 | `ssh.inner.max_packet_bytes` | int (bytes) | `32768` | Inner-channel maximum packet size. |
 | `ssh.inner.max_session_idle_secs` | int (s) | `900` | Idle bound on a live bridged session (both legs). Must be ≥ `ssh.login_grace_secs`. A tighter per-identity idle timeout from policy wins over this (tighten-only). |
-| `ssh.inner.max_channels_per_connection` | int | `16` | Cap on session channels one connection may open (a local resource bound, distinct from session-limit policy). |
+| `ssh.inner.max_channels_per_connection` | int | `16` | Cap on the session channels one connection may have open at once (a local resource bound, distinct from session-limit policy). A closed channel frees its place, so ControlMaster and editor remotes can open any number in sequence. |
 
 ### Recorder (`ssh.recorder`)
 
