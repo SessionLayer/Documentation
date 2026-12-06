@@ -238,6 +238,7 @@ Admin-issued SSH authentication shortcuts (see [Authentication](../admin-guides/
 | `POST /v1/otp` | Issue a single-use, short-TTL OTP bound to an identity | `user:manage`; raw OTP returned once |
 | `GET /v1/pins` | List live pins; optional `identity` narrows to one | `user:manage`; the unfiltered form is what offboarding and incident review need |
 | `POST /v1/pins` | Pin a public-key fingerprint to an identity | `user:manage`; TTL capped at the authorization TTL |
+| `DELETE /v1/pins?identity=` | Revoke every live pin of one identity (offboarding) | `user:manage`; idempotent; answers the identity as principals are named and `revokedCount` |
 | `DELETE /v1/pins/{pinId}` | Revoke a pin | `user:manage`; idempotent |
 
 An issued OTP returns `otpId`, the raw `otp` (exactly once: only its hash is stored; deliver it
