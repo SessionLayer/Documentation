@@ -130,17 +130,22 @@ not what it said.
 Every risk below was weighed deliberately against its operational lever,
 not waved through. The big ones first, each with your operational lever.
 
-### Break-glass user presence is enforced by the key, not the server (BG-1)
+### Break-glass user verification rests on the authenticator's honesty (BG-1)
 
-The Gateway's SSH stack verifies possession of a break-glass FIDO2 key but
-cannot assert the touch (user-presence) flag server-side; the library
-provides no seam for it. A break-glass key provisioned without
-touch-required could therefore be exercised silently by malware on the
-operator's machine. Your lever: provision break-glass keys touch-required,
-always. This is a hard [deployment precondition](hardening.md), and the
-compensating controls (alert on every use, forced strict recording,
-mandatory review, lock supremacy, time-boxing) all stand regardless.
-Original severity high; accepted with the precondition.
+The Gateway verifies a break-glass FIDO2 signature and refuses it unless its
+flags assert both user presence (a touch) and user verification (the token's
+PIN or biometric). The flags are covered by the signature. A stolen token
+without its PIN, or malware using a token left plugged in, therefore cannot
+open a break-glass session.
+
+What remains: 1.0 does not check authenticator attestation, so the Gateway
+trusts the token to set those flags honestly. Software that holds the private
+key, rather than hardware that keeps it, can set them without asking anyone.
+Your lever: register only keys generated on hardware tokens you issued, as the
+admin who vouches for each registration. Attestation is planned after 1.0. The
+compensating controls (alert on every use, forced strict recording, mandatory
+review, lock supremacy, time-boxing) all stand regardless. Before 1.0 this
+risk was wider: user presence was not checked server-side at all.
 
 ### Device-flow phishing has an inherent residual
 

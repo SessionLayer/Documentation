@@ -323,7 +323,7 @@ customer public key and cannot decrypt.
 | `runtime.access_lock` | The `lock` entity: `target_selector`, `mode`, `ttl_seconds`/`expires_at`, `reason`, `created_by`. API-only runtime. |
 | `runtime.jit_request` | State machine, requester, approval-chain progress, `approvals`, reason, `decided_by`/`decision_reason`, and two clocks (`approval_deadline`, `grant_expires_at`) plus the `policy_max_ttl_seconds` snapshot that stops a mid-flight policy edit from widening a grant. |
 | `runtime.breakglass_activation` | Principal, identity, reason, `source_ip`, `target_node_id` snapshot, `credential_ref`, alert reference, review status. |
-| `runtime.breakglass_credential` | A registered FIDO2 `sk-ecdsa` public key, keyed by SHA-256 `key_fingerprint` (UNIQUE): the OpenSSH wire pubkey, `sk_application`, `identity`, `allowed_principals`, optional `node_selector` scope, optional `expires_at`, `revoked_at`. No private key at rest. |
+| `runtime.breakglass_credential` | A registered FIDO2 security-key public key (`sk-ecdsa` or `sk-ssh-ed25519`), keyed by SHA-256 `key_fingerprint` (UNIQUE): the OpenSSH wire pubkey, `sk_application`, `identity`, `allowed_principals`, optional `node_selector` scope, optional `expires_at`, `revoked_at`. No private key at rest. |
 | `runtime.breakglass_offline_code` | A pre-issued single-use code: `code_hash` only (UNIQUE), at least 128 bits of entropy, `identity`, `allowed_principals`, optional `node_selector`/`source_cidr`, `expires_at`, atomic single-use via `used`, `revoked_at` for batch invalidation. |
 
 An allow writes the decision snapshot onto `ssh_session` (`access_model`, resolved `principal`,
