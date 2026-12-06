@@ -137,7 +137,7 @@ session rather than running it unrecorded.
 | `ssh.recorder.upload_timeout_secs` | int (s) | `30` | Bound on the end-of-session PUT to the presigned WORM URL. |
 | `ssh.recorder.upload_max_attempts` | int | `4` | Max attempts (including the first) for the upload; transient store faults retry with backoff. |
 | `ssh.recorder.require_https` | boolean | `true` | Require an https WORM store URL. Set `false` only for a plain-http development object store. |
-| `ssh.recorder.upload_ca_pem_path` | path | unset | PEM trust anchor for an https WORM store. Empty with an https URL fails the upload closed (no implicit web-PKI roots). |
+| `ssh.recorder.upload_ca_pem_path` | path | unset | PEM CA certificate(s) the https WORM store's certificate chains to. There are no implicit web-PKI roots, so the Gateway refuses to start with `require_https` on and this unset, and a file it cannot read or that holds no certificate also fails the start. The Helm chart sets it from `ssh.recorder.uploadCa`. |
 | `ssh.recorder.finalize_max_attempts` | int | `5` | Max attempts (including the first) for the FinalizeRecording call that commits the hash-chain head/digest after the object is already uploaded; retries with backoff on a transient Control Plane failure. There is no CP-side reaper for a lost commit, so this is retried harder than the upload. |
 
 ### Re-evaluation and locks (`ssh.reeval`)
