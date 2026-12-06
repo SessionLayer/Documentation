@@ -252,9 +252,9 @@ channel cap, and each tunnel is audited as metadata only, one
 direction, target, byte counts, and duration, never the forwarded bytes
 ([Audit events](../reference/audit-events.md)).
 
-> **Note:** in ProxyJump mode (`ssh.proxy_jump.enabled`) every `direct-tcpip`
-> channel *is* the jump hop, so local forwarding (`-L`) is structurally
-> unavailable there regardless of any grant. This is an architectural
+> **Note:** in experimental ProxyJump mode (`ssh.proxy_jump.enabled`, off by
+> default) every `direct-tcpip` channel *is* the jump hop, so local
+> forwarding (`-L`) is structurally unavailable there regardless of any grant. This is an architectural
 > property of that mode, not a policy refusal. Remote forwarding and X11 are
 > unaffected.
 

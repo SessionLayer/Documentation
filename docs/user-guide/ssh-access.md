@@ -1,9 +1,9 @@
 # SSH access
 
 You connect to nodes through SessionLayer with the stock OpenSSH client you
-already have: `ssh`, `sftp`, `scp`, `~/.ssh/config`, `ProxyJump`, and
-connection multiplexing all work. This page shows the three ways to address
-a node, what the authentication prompts look like, and what to expect when
+already have: `ssh`, `sftp`, `scp`, `~/.ssh/config`, and connection
+multiplexing all work. This page shows the two supported ways to address a
+node, what the authentication prompts look like, and what to expect when
 access is refused.
 
 ## Prerequisites
@@ -28,13 +28,15 @@ access is refused.
 The Gateway is a single SSH front door for the whole fleet, and stock `ssh`
 gives a server exactly one place to carry extra information: the username.
 So SessionLayer needs two things from your connection (the Linux login and
-the target node) and offers three ways to say them:
+the target node) and carries both in the username:
 
 | Mode | You type | How the node travels |
 | --- | --- | --- |
 | Username encoding | `ssh deploy%web-01@gw.example.com` | inside the username |
 | Wildcard DNS | `ssh deploy%web-01.nodes.example.com@…` | inside the username; the Gateway strips the DNS suffix |
-| ProxyJump | `ssh -J gw.example.com deploy@web-01` | as the jump target (a natural `user@node`) |
+
+A third mode, Gateway-terminated ProxyJump, is
+[experimental](#proxyjump-experimental) in 1.0 and off by default.
 
 In every mode the node *name* is resolved to a node by the Control Plane,
 server-side. An unknown or unauthorized name gets the same generic denial.
@@ -88,8 +90,7 @@ web-01
 > try), and a `user@` on the command line overrides the config's `User`
 > regardless. So each node needs its own spelled-out block like the one
 > above, or a wrapper script for teams that would rather not (see Wildcard
-> DNS below); a fully natural `ssh user@node` with nothing per-node needs
-> ProxyJump.
+> DNS below).
 
 ## Verify the Gateway's host key
 
@@ -113,12 +114,10 @@ docker compose exec -T client ssh -p 2222 -o UserKnownHostsFile=/root/.ssh/known
   -o StrictHostKeyChecking=yes deploy%web-01@gateway 'echo verified, no TOFU'
 ```
 
-> **Note:** the front door presents a plain host key; the host-CA-signed
-> certificate appears on the ProxyJump *target* hop (below), where
-> `@cert-authority` verifies it. An unverified first contact with the
-> front door is exposed to a man-in-the-middle like any SSH server's would
-> be. That is why production clients get the key from the operator, not
-> from the network.
+> **Note:** the front door presents a plain host key. An unverified first
+> contact with it is exposed to a man-in-the-middle like any SSH server's
+> would be. That is why production clients get the key from the operator,
+> not from the network.
 
 ## Wildcard DNS
 
@@ -142,55 +141,40 @@ side. Many teams ship a one-line wrapper so users type
 sl-ssh() { local u=${1%@*} h=${1#*@}; shift; ssh "${u}%${h}@gw.example.com" "$@"; }
 ```
 
-## ProxyJump: natural `user@node`, cryptographically verified
+## ProxyJump (experimental)
 
-`ssh -J <gateway> deploy@web-01` gives the natural form: the node travels
-as the SSH jump target, not in the username. The Gateway terminates the
-jump's inner hop and presents a host certificate for `web-01`, signed by
-the platform's host CA, so your client verifies the Gateway as the node.
-This is a deliberate, cryptographically explicit man-in-the-middle: it is
-what makes the session recordable, and it is verified, never
-trust-on-first-use.
+Gateway-terminated ProxyJump (`ssh -J gw.example.com deploy@web-01`) is
+EXPERIMENTAL in 1.0: off by default (`ssh.proxy_jump.enabled`), outside the
+compatibility promise, and not enabled on the quickstart stack. Use username
+encoding or wildcard DNS. An operator who turns it on accepts these gaps,
+and the Gateway logs them as a warning at every start:
 
-Your one-time setup is a single `@cert-authority` line in `known_hosts`,
-carrying the platform's host CA public key. Your operator distributes it,
-exporting it with
-`GET /v1/cas/host/public-key` ([Certificate
-authorities](../admin-guides/certificate-authorities.md)). On the quickstart
-stack the seed has already left it in `/state/host_ca.pub`:
+1. `ssh -L` is unavailable: every `direct-tcpip` request is taken as a jump hop.
+2. Jump hops skip per-channel admission.
+3. The Control Plane signs a host certificate for any principal an
+   authenticated user names, before any authorization.
+4. Hops are outside the connection caps, and each gets a fresh
+   authentication-attempt budget.
+5. Deny and lock enforcement on hops has no test through a real Control
+   Plane.
 
-```bash
-docker compose exec -T client sh -c \
-  'echo "@cert-authority web-01 $(cat /state/host_ca.pub)" >> /root/.ssh/known_hosts'
-docker compose exec -T client sh -c 'cat >> /root/.ssh/config <<EOF
-Host jump
-  HostName gateway
-  Port 2222
-  User deploy
-  StrictHostKeyChecking accept-new
+Where an operator has turned it on, the Gateway terminates the jump's inner
+hop and presents a host certificate for the node, signed by the platform's
+host CA. Your client verifies it only through an `@cert-authority` line in
+`known_hosts` carrying that CA's public key, which your operator exports with
+`GET /v1/cas/host/public-key`
+([Certificate authorities](../admin-guides/certificate-authorities.md)).
+Scope the pattern to your node namespace rather than `*`, and keep
+`StrictHostKeyChecking yes` on the target:
 
-Host web-01.direct
-  HostName web-01
-  User deploy
-  ProxyJump jump
-  StrictHostKeyChecking yes
-EOF'
-docker compose exec -T client ssh web-01.direct 'hostname'
+```text
+@cert-authority *.nodes.example.com ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAA...
 ```
 
-Note `StrictHostKeyChecking yes` on the target: the `@cert-authority` line
-is sufficient to verify it, with no prompt and no first-use leap of faith.
-Scope the `@cert-authority` pattern to your node namespace
-(`*.nodes.example.com`, or explicit names) rather than `*`.
-
-> **Warning:** if a client disables host-key checking on the target hop,
-> it gives up the no-TOFU guarantee. That is client misconfiguration, not
-> a platform mode. Keep the target strict. The jump hop's `accept-new` is
-> a shortcut for this throwaway stack; production clients pre-provision
-> the Gateway's host key there too (see
-> [Verify the Gateway's host key](#verify-the-gateways-host-key)). Agent
-> forwarding is always refused on the ProxyJump path, and only one hop is
-> allowed: a second nested jump is refused.
+> **Warning:** a client without that line, or with host-key checking
+> relaxed on the target hop, trusts the Gateway on first use. That is client
+> misconfiguration the server cannot prevent. Agent forwarding is always
+> refused on this path, and only one hop is allowed.
 
 ## How authentication looks
 

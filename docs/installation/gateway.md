@@ -369,9 +369,11 @@ is worth setting once you have confirmed the fleet's kernels support it.
 ## Give it an address users can reach
 
 Decide how users name nodes: wildcard DNS (`ssh deploy@web-01.ssh.example.com`
-with a `*.ssh.example.com` record pointing at the Gateway), username encoding
-(`ssh 'deploy%web-01'@gw.example.com`), or ProxyJump, and set the matching
-config (`ssh.node_dns_suffixes`, `ssh.target_separator`, `ssh.proxy_jump`).
+with a `*.ssh.example.com` record pointing at the Gateway) or username encoding
+(`ssh 'deploy%web-01'@gw.example.com`), and set the matching config
+(`ssh.node_dns_suffixes`, `ssh.target_separator`). Gateway-terminated
+ProxyJump (`ssh.proxy_jump`) is experimental in 1.0 and off by default; the
+[configuration reference](../reference/config-gateway.md) lists its gaps.
 Details and the exact client experience are in
 [SSH access](../user-guide/ssh-access.md) and
 [Nodes](../admin-guides/nodes.md).

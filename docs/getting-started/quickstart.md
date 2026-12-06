@@ -197,8 +197,8 @@ the node itself.
 
 That's a stock `ssh` client addressing node `web-01` as login `deploy` through
 the Gateway (the `login%node` username encoding; the
-[SSH access guide](../user-guide/ssh-access.md) shows two more addressing
-modes, including natural `user@node` via ProxyJump). Behind the one command:
+[SSH access guide](../user-guide/ssh-access.md) shows the other supported
+addressing mode, wildcard DNS). Behind the one command:
 a source-IP gate, pin authentication, a signed authorization decision, a
 fresh [inner certificate](concepts.md) (the Gateway's own short-lived
 certificate toward the node), host-key verification against your pin, and a
@@ -322,7 +322,7 @@ images stay for a fast next start.
 - [Core concepts](concepts.md): the architecture you exercised, in ten
   minutes.
 - [SSH access](../user-guide/ssh-access.md): addressing modes,
-  `~/.ssh/config`, ProxyJump with `@cert-authority`, all against this stack.
+  `~/.ssh/config` and multiplexing, all against this stack.
 - [Requesting access](../user-guide/requesting-access.md): walk a JIT
   request from denied to approved on this stack.
 - [Production hardening](../security/hardening.md): everything this

@@ -209,7 +209,9 @@ Size it for shells, and expect long-lived pure tunnels to reconnect.
 
 ### ProxyJump's no-TOFU guarantee depends on client configuration
 
-On the ProxyJump path the Gateway presents a host-CA certificate, but SSH
+ProxyJump is experimental in 1.0 and off by default (`ssh.proxy_jump.enabled`),
+so this applies only where an operator turns it on. On the ProxyJump path the
+Gateway presents a host-CA certificate, but SSH
 servers must also advertise their plain host key: a client without the
 `@cert-authority` line, running with lax host-key checking, would silently
 trust-on-first-use the Gateway's own key. The server cannot force
