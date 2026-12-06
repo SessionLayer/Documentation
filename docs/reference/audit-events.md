@@ -90,7 +90,7 @@ to a running component ([Disaster recovery](../operations/disaster-recovery.md))
 | `pin.resolve` | A pinned key authenticated an SSH connection. |
 | `pin.revoke` | A pin was revoked. |
 | `usercert.resolve` | A user SSH certificate was presented and resolved. |
-| `groups.snapshot.capture` | The CP recorded the IdP groups a validated token asserted for an identity: a device-flow approval, a sign-in at `/v1/auth/verify`, or an IdP REST bearer. Written only when the stored snapshot changes. `detail`: `source` (`device_flow`, `web_login`, `rest_bearer`), `groups`, `group_count`, `asserted_at`, `change` (`created`, `changed`, `refreshed`), and `stale_on_capture` for a token already older than the TTL. |
+| `groups.snapshot.capture` | The CP recorded the IdP groups a validated token asserted for an identity: a sign-in on the device-flow verification page, or an IdP REST bearer such as the Dashboard's. `success` when the stored snapshot changed. `detail`: `source` (`device_flow`, `web_login`, `rest_bearer`), `groups`, `group_count`, `asserted_at`, `change` (`created`, `changed`, `refreshed`, `subject_changed`), and `stale_on_capture` for a token already older than the TTL. `failure` (`reason`: `groups_claim_malformed`, `capture_error`) or `denied` (`reason`: `subject_mismatch`) when a sign-in could not be captured; `detail.snapshot_invalidated` says whether an existing snapshot was invalidated, making membership unknown. |
 | `machine.token.issue` | A machine consumer asked the token endpoint for a bearer token. A refusal is `denied` with actor `unauthenticated`; the `client_id` the caller presented is in the detail as `claimed_client_id`. |
 | `machine.credential.issue` | A service-account credential was issued. The detail records the credential type, its expiry (`not_after`), and whether it was issued non-expiring (`non_expiring`). |
 | `machine.credential.revoke` | A service-account credential was revoked. |
@@ -99,7 +99,7 @@ to a running component ([Disaster recovery](../operations/disaster-recovery.md))
 
 | Action | Emitted when |
 |---|---|
-| `authz.decision` | A connect-time data-plane decision was made (`success` on allow, `denied` on deny). Allow events carry the full snapshot: node, labels, capabilities, access model, source IP, correlation id. `detail.group_membership` is the identity's IdP group membership at decision time (`fresh`, `stale`, `missing`, `machine`); `detail.group_membership_unknown_deny: "true"` marks a deny that only unknown membership caused; `detail.group_membership_unknown_ignored: "true"` marks a break-glass decision made while membership was unknown. |
+| `authz.decision` | A connect-time data-plane decision was made (`success` on allow, `denied` on deny). Allow events carry the full snapshot: node, labels, capabilities, access model, source IP, correlation id. `detail.group_membership` is the identity's IdP group membership at decision time (`fresh`, `stale`, `missing`, `machine`); `detail.group_membership_unknown_deny: "true"` marks a deny that only unknown membership caused; `detail.group_membership_unknown_limit: "true"` marks an allow whose session limits applied only because membership was unknown; `detail.group_membership_unknown_ignored: "true"` marks a break-glass decision made while membership was unknown. |
 | `platform.authz` | A platform-RBAC permission check ran (`success`/`denied`; the permission is the subject). |
 | `session.sign` | A session certificate was signed for an allowed connection. |
 | `session.end` | A session ended (with its end reason in the detail). |

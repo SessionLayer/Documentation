@@ -115,7 +115,7 @@ explains the snapshot these keys govern.
 |---|---|---|---|
 | `sessionlayer.groups.snapshot-ttl` | duration | `PT12H` | How long a group assertion stays fresh, measured from the token's `iat`. A group allow matches only a fresh snapshot. Minimum `PT1M`; a smaller value refuses startup. |
 | `sessionlayer.groups.stale-policy` | `deny` \| `last-known` | `deny` | What stale or missing membership means for group-targeted deny rules, locks and session limits. `deny`: they apply. `last-known`: only the last asserted groups count, so an identity that never signed in escapes them. Group allows never match unknown membership under either value. |
-| `sessionlayer.groups.max-lock-expansion` | int | `10000` | The most live identities the CP names in one group lock on the lock feed. Past it the lock goes to Gateways as fleet-wide (`all`). Must be at least 1. |
+| `sessionlayer.groups.max-lock-expansion` | int | `10000` | The most live identities the CP names in one group lock on one Gateway's lock feed; only that Gateway's sessions count. Past it that Gateway receives the lock for all its sessions (`all`). Must be at least 1. |
 
 ## Lock feed (`sessionlayer.locks.*`)
 

@@ -78,19 +78,43 @@ never supplies groups: whatever an SSH connect presents (a certificate, a
 pin, an OTP, a device-flow login), the groups come from the snapshot.
 
 The snapshot is captured from a validated ID token at every OIDC sign-in the
-CP sees: the sign-in that approves a device-flow login, a sign-in on the
-CP's own page at `/v1/auth/verify`, and the Dashboard's sign-in, which
-reaches the CP as a REST bearer. Each capture records the groups, when the
-IdP asserted them (the token's `iat`) and where it was captured. An older
-token never replaces a newer assertion.
+CP sees: the sign-in on the device-flow verification page at
+`/v1/auth/verify` (captured when the IdP returns, before the user approves or
+denies the login), and the Dashboard's sign-in, which reaches the CP as a
+REST bearer. Each capture records the groups, when the
+IdP asserted them (the token's `iat`), the IdP subject (`sub`) and where it
+was captured. An older token never replaces a newer assertion.
+
+#### Enable groups at the IdP
 
 > **Warning:** configure your IdP to put the groups claim
-> (`sessionlayer.oidc.groups-claim`, default `groups`) in every token it
+> (`sessionlayer.oidc.groups-claim`, default `groups`) in every ID token it
 > issues to SessionLayer's client, not only when an optional scope asks for
-> it. A token with no groups claim changes nothing in the snapshot, because
-> the requester chooses a token's scopes and "no claim" cannot be allowed to
-> mean "no groups". A user whose tokens never carry the claim, such as an
-> Entra ID user past the group overage limit, keeps unknown membership.
+> it. If your IdP only emits the claim for a scope, add that scope to
+> `sessionlayer.oidc.scopes` and to the Dashboard's `OIDC_SCOPE`. A token
+> with no groups claim changes nothing in the snapshot, because the requester
+> chooses a token's scopes and "no claim" cannot be allowed to mean "no
+> groups". A user whose tokens never carry the claim, such as an Entra ID
+> user past the group overage limit, keeps unknown membership.
+
+The claim is read the same way everywhere, platform RBAC included:
+
+| Claim value | Read as |
+|---|---|
+| Array of strings | Those groups. An empty array is "member of no group". |
+| A single string | One group with exactly that name. It is never split on spaces or commas. |
+| Anything else (an object, numbers, an array holding non-strings) | Malformed: the snapshot is invalidated, so membership is unknown. |
+
+A group name containing a control character is dropped from the capture.
+
+A sign-in that cannot be captured never leaves the old snapshot vouching for
+the identity. A malformed claim, a storage failure, or a token from a
+different IdP subject while the stored snapshot is still fresh invalidates
+the snapshot: membership becomes unknown until a later sign-in by the same
+subject replaces it. Each case is a `groups.snapshot.capture` event with
+outcome `failure` or `denied` and a `reason`. A different subject is accepted
+once the stored snapshot has gone stale, which is how an email address
+reassigned to a new person takes over.
 
 A snapshot is fresh for `sessionlayer.groups.snapshot-ttl` (default 12 hours)
 after the IdP asserted it, then stale. How each kind of rule reads it:
@@ -112,13 +136,23 @@ for denies, locks and limits to "matches the last asserted groups only".
 > through OIDC has no groups at all, so a group deny, lock or limit does not
 > apply to it. Use it only if every user signs in through the IdP.
 
+Plan the rollout of group restrictions:
+
+> **Warning:** right after you start using group-targeted denies, locks or
+> limits, no identity has a snapshot. Under the default stale policy they
+> then apply to everyone until each user signs in, and a group lock tears
+> down the live sessions of every user who has not. The CP logs a warning at
+> startup while group-targeted restrictions exist but no snapshot, or fewer
+> than half of them, is fresh. Have users sign in, or roll the restrictions
+> out after they have.
+
 Three consequences to plan for:
 
 - A group change at the IdP reaches SSH at the user's next sign-in, or when
   the snapshot goes stale. To deny someone at once, lock their identity
   instead of waiting for the IdP: see [Locks](locks.md).
-- Users who reach SSH only with certificates or pins must sign in through a
-  browser at least once per TTL, at `/v1/auth/verify` or in the Dashboard.
+- Users who reach SSH only with certificates or pins must sign in to the
+  Dashboard, or complete a device-flow login, at least once per TTL.
   Otherwise their group allows stop matching, and every group deny, lock and
   limit applies to them.
 - A registered service account has no IdP groups. An identity equal to a
@@ -132,10 +166,13 @@ say when membership was unknown, for the mandatory review. See
 [Break-glass](break-glass.md).
 
 Each `authz.decision` event records the membership it was made with in
-`detail.group_membership` (`fresh`, `stale`, `missing` or `machine`), and a
-deny that only unknown membership caused carries
-`detail.group_membership_unknown_deny: "true"`. See
-[Audit events](../reference/audit-events.md).
+`detail.group_membership` (`fresh`, `stale`, `missing` or `machine`; an
+invalidated snapshot reads `stale`). A deny that only unknown membership
+caused carries `detail.group_membership_unknown_deny: "true"`, and an allow
+whose session limits were tightened only by unknown membership carries
+`detail.group_membership_unknown_limit: "true"`. See
+[Audit events](../reference/audit-events.md) and, for the matching counters,
+[Metrics](../reference/metrics.md).
 
 ### The node-label selector
 

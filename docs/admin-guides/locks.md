@@ -88,13 +88,23 @@ anything the Gateway reports. Under the default stale policy it also matches
 every identity whose membership is unknown: a stale snapshot, or none. Before
 the CP pushes a group lock to the Gateways, it lists in the lock's
 `identities` each identity with a live session that the lock covers, so the
-Gateways tear those sessions down by identity. Each new capture re-sends the
+Gateways tear those sessions down by identity. Each Gateway's list holds
+only identities with a live session on that Gateway, so no Gateway can add
+names to the lists other Gateways receive. Each new capture re-sends the
 group locks to the Gateways connected to that CP replica; Gateways on other
-replicas get the new list at their next lock-feed resync. A group lock covering more than
-`sessionlayer.groups.max-lock-expansion` live identities (default 10000) is
-sent as a fleet-wide lock instead, because a partial list would leave some
-members' sessions running. [RBAC](rbac.md#where-an-identitys-groups-come-from)
-explains the snapshot.
+replicas, and sessions whose snapshot has just gone stale, get the new list
+at the next lock-feed resync. If a group lock covers more than
+`sessionlayer.groups.max-lock-expansion` live identities on one Gateway
+(default 10000), that Gateway receives it as a lock on all its sessions,
+because a partial list would leave some members' sessions running.
+[RBAC](rbac.md#where-an-identitys-groups-come-from) explains the snapshot.
+
+A group lock does not tear down a [break-glass](break-glass.md) session
+because the holder's membership is unknown; only a last-known member's
+break-glass session is torn down. The Gateway matches a lock per identity,
+so an identity with both a break-glass session and an ordinary one keeps the
+ordinary one too, until its next channel open, when the Gateway
+re-authorizes and the CP refuses it.
 
 > **Warning:** a group change at the IdP reaches SSH only at the user's next
 > sign-in or when their snapshot goes stale. To cut one person off now, lock
