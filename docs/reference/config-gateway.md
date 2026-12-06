@@ -210,7 +210,7 @@ gateway-to-gateway peer relay shares this listener.
 | Key | Type | Default | Effect |
 |---|---|---|---|
 | `ssh.agent.listen_addr` | string | empty (disabled) | Listen address for the Agent transport. Off, an outbound-agent node is offline. Dev port is `9444`. |
-| `ssh.agent.advertise_url` | string (URL) | derived from listen address | The `wss://` URL the Gateway tells an Agent to dial back to. |
+| `ssh.agent.advertise_url` | string (URL) | derived from listen address | The `wss://` URL the Gateway tells an Agent to dial back to. It must name the same endpoint as the Agent's `--gateway-endpoint` for this Gateway (host compared case-insensitively, port 443 when omitted), or the Agent refuses every dial-back. One URL is one Gateway: several Gateways behind one load-balanced name are not supported, because a dial-back token is valid only at the Gateway that issued it. |
 | `ssh.agent.heartbeat_interval_secs` | int (s) | `20` | Ping cadence on the control channel; two missed intervals deregister the Agent. |
 | `ssh.agent.max_frame_bytes` | int (bytes) | `65536` | Max frame payload either peer may send. Must exceed `ssh.inner.max_packet_bytes` so a full SSH packet fits one frame. |
 | `ssh.agent.dial_back_token_ttl_secs` | int (s) | `30` | TTL of a minted dial-back token. Must exceed the dial-back timeout. |
@@ -264,7 +264,7 @@ Carries only the dial-back signal. Session bytes never traverse it.
 
 ## Runtime self-hardening (`hardening`)
 
-In-process restrictions the `gateway` binary imposes on itself after binding its listeners. Every
+In-process restrictions the `sessionlayer-gateway` binary imposes on itself after binding its listeners. Every
 sandbox step is off by default and independently toggled; see
 [Production hardening](../security/hardening.md) for the recommended production profile. A step that
 is requested but cannot be applied for a reason under your control aborts startup; only a
@@ -301,27 +301,48 @@ The syscall allow-list itself is fixed in code; only the posture is configurable
 
 ## Command line
 
-With no subcommand the `gateway` binary runs the daemon. Two print-and-exit subcommands are useful
-when diagnosing a node, and neither reads or needs a valid config file:
+The binary is `sessionlayer-gateway`. With no subcommand it runs the daemon. Two print-and-exit
+subcommands are useful when diagnosing a node, and neither reads or needs a valid config file:
 
 | Command | Effect |
 |---|---|
-| `gateway --config <PATH>` | Run the daemon against that config. Global: it also applies to the subcommands below. |
-| `gateway health` | Print a JSON self-report and exit. |
-| `gateway io-backend [--request epoll\|uring]` | Print which async-I/O reactor a request would actually resolve to, and exit. |
-| `gateway --version` | Print the version and supported protocol range. |
+| `sessionlayer-gateway --config <PATH>` | Run the daemon against that config. Global: it also applies to the subcommands below. |
+| `sessionlayer-gateway health` | Print a static JSON self-report and exit. |
+| `sessionlayer-gateway io-backend [--request epoll\|uring]` | Print which async-I/O reactor a request would actually resolve to, and exit. |
+| `sessionlayer-gateway --version` | Print the version and the supported gRPC and wire protocol ranges. |
+| `sessionlayer-gateway --version-json` | Print the version descriptor as JSON, in the shape of the Control Plane's `GET /v1/version` body, and exit. |
 
-`health` reports the component identity, build version, negotiable protocol range and a status -
-useful as a container healthcheck or a first triage step, since it exercises none of the network
-surface:
+`health` reports the component identity, build version, negotiable gRPC protocol range and a
+status. It is a static self-report: it does not contact a running Gateway, so it is not a liveness
+or readiness check. Use `GET /readyz` on `ha.drain.readyz_addr` for that.
 
 ```console
-$ gateway health
+$ sessionlayer-gateway health
 {
   "component": "SessionLayer Gateway",
-  "semver": "0.0.2",
-  "protocol_range": "1.0-1.1",
+  "semver": "1.0.0-alpha.1",
+  "protocol_range": "1.1-1.1",
   "status": "ok"
+}
+```
+
+`--version-json` names both protocol ranges, so one parser reads the version of every component:
+
+```console
+$ sessionlayer-gateway --version-json
+{
+  "component": "SessionLayer Gateway",
+  "version": "1.0.0-alpha.1",
+  "protocols": {
+    "controlPlaneGatewayGrpc": {
+      "min": "1.1",
+      "max": "1.1"
+    },
+    "agentGatewayWire": {
+      "min": "1.0",
+      "max": "1.0"
+    }
+  }
 }
 ```
 
@@ -330,7 +351,7 @@ epoll wherever io_uring is unavailable, and this tells you which you would get *
 daemon, rather than inferring it from logs:
 
 ```console
-$ gateway io-backend --request uring
+$ sessionlayer-gateway io-backend --request uring
 requested Uring -> resolved Epoll
 ```
 

@@ -65,7 +65,7 @@ failure lands in your terminal, not in a `CrashLoopBackOff` an hour later:
 
 ```console
 $ helm template cp deploy/helm/sessionlayer-controlplane
-Error: execution error at (sessionlayer-controlplane/templates/deployment.yaml:25:28): sessionlayer-controlplane: set recording.worm.endpoint to your WORM object store's URL. The application's built-in default points at a development MinIO with a well-known credential.
+Error: execution error at (sessionlayer-controlplane/templates/deployment.yaml:25:28): sessionlayer-controlplane: set recording.worm.endpoint to your WORM object store's URL. The application's built-in default points at a development object store with a well-known credential.
 ```
 
 Set that, and the next one names itself the same way:
@@ -76,7 +76,7 @@ $ helm template cp deploy/helm/sessionlayer-controlplane \
     --set oidc.issuer=https://idp.example.com \
     --set oidc.clientId=sessionlayer-controlplane \
     --set oidc.redirectUri=https://cp.example.com/v1/auth/callback
-Error: execution error at (sessionlayer-controlplane/templates/deployment.yaml:56:25): sessionlayer-controlplane: set secrets.existingSecret to the name of a Secret carrying SPRING_FLYWAY_PASSWORD, SPRING_FLYWAY_PLACEHOLDERS_CPRUNTIMEPASSWORD, SPRING_R2DBC_PASSWORD, SESSIONLAYER_CA_LOCAL_KEK_BASE64, SESSIONLAYER_OIDC_CLIENT_SECRET, SESSIONLAYER_OIDC_STATE_HMAC_KEY, SESSIONLAYER_RECORDING_WORM_ACCESS_KEY and SESSIONLAYER_RECORDING_WORM_SECRET_KEY. This chart never creates one.
+Error: execution error at (sessionlayer-controlplane/templates/deployment.yaml:56:25): sessionlayer-controlplane: set secrets.existingSecret to the name of a Secret carrying SPRING_FLYWAY_PASSWORD, SPRING_FLYWAY_PLACEHOLDERS_CPRUNTIMEPASSWORD, SPRING_R2DBC_PASSWORD, SESSIONLAYER_CA_LOCAL_KEK_BASE64, SESSIONLAYER_OIDC_CLIENT_SECRET, SESSIONLAYER_RECORDING_WORM_ACCESS_KEY and SESSIONLAYER_RECORDING_WORM_SECRET_KEY. This chart never creates one.
 ```
 
 The pattern is deliberate on a platform whose components refuse to start on a

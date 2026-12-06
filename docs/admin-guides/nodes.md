@@ -226,8 +226,10 @@ sessionlayer-agent run \
 `--gateway-server-name` is the name the Agent verifies in the Gateway's TLS
 certificate, and it is the Gateway's *enrolled* name, not the host it dialed.
 The Control Plane issues each Gateway a certificate whose only DNS name is the
-name it enrolled under, so this has to match that. It defaults to `gateway`,
-which is a working default only for a Gateway enrolled under that name.
+name it enrolled under, so this has to match that. It is required with
+`--gateway-endpoint` and has no default. The endpoint itself must name the
+same address as that Gateway's `ssh.agent.advertise_url`, or the Agent refuses
+its dial-backs.
 
 > **Warning:** the Agent refuses to start as root. This is a security control,
 > not a packaging nicety: node host keys are root-only, so a compromised
@@ -244,7 +246,7 @@ auto-locks both copies. See [Locks](locks.md).
 The other two join methods suit machines that already have an identity:
 
 - `--join-method oidc`: the Agent presents a workload OIDC token (Kubernetes
-  service account, CI, cloud identity) via `--join-token`/`--join-token-file`;
+  service account, CI, cloud identity) via `--join-token-file`;
   no shared secret to distribute.
 - `--join-method mtls`: the Agent presents an operator-PKI certificate via
   `--operator-cert-file` and `--operator-key-file`.

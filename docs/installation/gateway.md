@@ -33,9 +33,9 @@ Prerequisites:
 | Egress control | the chart's `networkPolicy.*`, or `deploy/kubernetes/networkpolicy.yaml` | host firewall |
 
 `deploy/kubernetes/gateway.yaml` ships a Secret holding `gateway.json`, a
-ConfigMap holding the Control Plane's CA certificate, a Deployment, a
-PodDisruptionBudget, and a `LoadBalancer` Service mapping port `22` to the
-container's `2222`. Its readinessProbe polls the Gateway's own `GET /readyz`
+ConfigMap holding the Control Plane's CA certificate, a Deployment with the
+`Recreate` update strategy, a PersistentVolumeClaim for the data directory,
+and a `LoadBalancer` Service mapping port `22` to the container's `2222`. Its readinessProbe polls the Gateway's own `GET /readyz`
 surface (`ha.drain.readyz_addr`), so the Service stops routing to a pod that is
 unready or draining before the pod stops listening.
 
@@ -86,8 +86,8 @@ Building from source stays supported, and then your build is your provenance:
 git clone https://github.com/SessionLayer/Gateway.git
 cd Gateway
 docker build -f deploy/Dockerfile -t sessionlayer-gateway .
-# bare-metal alternative (Rust 1.95 toolchain + protoc):
-# cargo build --release -p gateway && sudo install target/release/gateway /usr/local/bin/gateway
+# bare-metal alternative (Rust 1.97 toolchain + protoc):
+# cargo build --release -p gateway && sudo install target/release/sessionlayer-gateway /usr/local/bin/sessionlayer-gateway
 ```
 
 > **Note:** building from a clone means you run whatever the checkout contains.
@@ -146,6 +146,14 @@ out if every node in reach is agentless; the next guide,
 `wss://` URL Agents should dial back to: a wildcard `listen_addr` without it
 is a startup error, since the Gateway hands that URL to Agents and `0.0.0.0`
 is not something they can dial.
+
+Agents must be configured with that same URL. The Agent refuses a dial-back
+to any endpoint other than the `--gateway-endpoint` its control channel came
+in on, comparing the host case-insensitively and reading a missing port as
+443, so an `advertise_url` that names the Gateway differently fails every
+session to its agent nodes. Give each Gateway its own URL: several Gateways
+behind one load-balanced name are not supported, because a dial-back token is
+valid only at the Gateway that issued it.
 
 Every remaining knob (PROXY protocol, source-IP allowlist, addressing,
 recorder, HA, hardening) is in the
@@ -273,6 +281,7 @@ The chart refuses to render rather than installing something unsafe:
 |---|---|
 | `ssh.sourceIpAllowlist` empty | The Gateway's own default is allow-all with a warning. The check runs after `config.overrides` merges, so it cannot be stepped around by accident. |
 | `bootstrap.enabled` with no token, name or trust anchor | A Gateway with neither an identity nor a complete bootstrap block can never obtain one, and never says why. |
+| `bootstrap.enabled=false` with `persistence.enabled=false` | Without bootstrap the Gateway can only load an identity it already holds, and an `emptyDir` starts empty on every pod, so there is never one to load. |
 | no `ssh.recorder.uploadCa.existingConfigMap` while `ssh.recorder.require_https` is on | The Gateway trusts no built-in root store for the recording upload, so it would refuse to start. Turning `require_https` off in `config.overrides`, for a plain-HTTP development store, lifts it. |
 | `terminationGracePeriodSeconds` at or below the drain budget | The kubelet would SIGKILL mid-drain and live sessions would lose their finalized recordings. |
 | `replicaCount` above 1 | One release deploys one Gateway. Every pod reads the same configuration, so they enroll with the same single-use token and all but the first crash-loop on `UNAUTHENTICATED`. With `persistence.enabled` they would instead share one data directory, and one identity used twice reads to the Control Plane as a clone, which auto-locks it. |
@@ -280,13 +289,16 @@ The chart refuses to render rather than installing something unsafe:
 
 Three values worth setting deliberately:
 
-- `persistence.enabled` is `false`, so a restart re-enrolls and needs a fresh
-  single-use token every time. Turn it on for anything but evaluation. A claim
-  the chart creates carries `helm.sh/resource-policy: keep`, because the
-  enrolled identity outlives the release.
+- `persistence.enabled` is `true`: the data directory is a 1 Gi
+  `ReadWriteOnce` claim the chart creates, or the one you name in
+  `persistence.existingClaim`. A claim the chart creates carries
+  `helm.sh/resource-policy: keep`, because the enrolled identity outlives the
+  release. Off, the data directory is an `emptyDir` and every restart
+  re-enrolls, which needs a fresh single-use token each time.
 - `ssh.agent.advertiseUrl` empty derives the in-cluster Service address, which
   is right only when your nodes are in this cluster. A fleet outside it needs
-  the address of the load balancer they can actually reach.
+  the address of the load balancer they can actually reach, and the Agents'
+  `--gateway-endpoint` must name that same address.
 - `service.externalTrafficPolicy` is `Local`, because `ssh.sourceIpAllowlist`
   compares against the address that reaches the Gateway. Under Kubernetes'
   `Cluster` policy, kube-proxy forwards to another node and rewrites the source
@@ -296,6 +308,12 @@ Three values worth setting deliberately:
   and the Gateway reads the client address out of that header. Both directions
   fail closed, so a connection from those ranges without a header is dropped,
   and so is one from anywhere else.
+
+The Deployment's update strategy is `Recreate`, whatever `persistence` is set
+to. The identity store takes an exclusive lock on the data directory, so a
+surge pod started beside the old one could never take it. An upgrade therefore
+takes this Gateway out of rotation from the old pod's drain until the new pod
+is ready. Serving through an upgrade takes more than one Gateway.
 
 A second Gateway is a second release, with its own name, its own enrollment
 token and its own values file. For a fleet serving agent-based nodes,

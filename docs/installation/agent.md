@@ -52,8 +52,8 @@ sessionlayer-agent update \
 
 Anti-rollback is on by default (a candidate older than the running version is
 refused). A running Agent can also re-check itself: `run --verify-self` with
-the same three bundle flags refuses to start if its own binary no longer
-verifies.
+the same three bundle flags refuses to start, with exit 1, if its own binary
+no longer verifies.
 
 > **Warning:** production `trusted_root.json` must pin the certificate
 > transparency logs. The pinned SessionLayer release identity requires CT and
@@ -61,7 +61,7 @@ verifies.
 > where the trusted root comes from and the full release-verification story.
 
 You can also build from source instead
-(`cargo build --release`, Rust 1.95 + `protoc`, from
+(`cargo build --release`, Rust 1.97 + `protoc`, from
 [SessionLayer/Agent](https://github.com/SessionLayer/Agent)); then your build
 is your provenance.
 
@@ -96,16 +96,54 @@ regardless):
 | OIDC | `--join-method oidc --join-token-file …` | a workload identity token (Kubernetes ServiceAccount, CI, cloud), no shared secret; the Control Plane must have `sessionlayer.agent-join.oidc.*` configured |
 | mTLS | `--join-method mtls --operator-cert-file … --operator-key-file …` | a certificate from your own PKI, pre-trusted by the Control Plane (`sessionlayer.agent-join.mtls.*`) |
 
+Pass the credential as a file. `--join-token` still takes it inline, but it
+is deprecated and removed in 2.0: the process table and shell history show an
+inline token, so the Agent logs a warning when you use it.
+
 > **Note:** a token-join Agent that lets its identity fully lapse (or gets
 > locked) cannot self-heal: the token was consumed. Re-provision by issuing a
 > fresh token via the API; it is a pure API operation precisely so your
 > automation can do it without a human.
 
+## Point it at your Gateways
+
+Add one `--gateway-endpoint` per Gateway, each with the name that Gateway
+enrolled under:
+
+```bash
+sessionlayer-agent run \
+  --node-name web-01 \
+  --join-method token --join-token-file /run/join-token \
+  --cp-endpoint https://cp.example.com:9443 \
+  --cp-server-name cp.example.com \
+  --bootstrap-ca-file /etc/sessionlayer/cp-mtls-ca.pem \
+  --data-dir /var/lib/sessionlayer-agent \
+  --gateway-endpoint wss://gw-a.example.com:9444 \
+  --gateway-endpoint wss://gw-b.example.com:9444 \
+  --gateway-server-name gw-a --gateway-server-name gw-b \
+  --min-control-channels 2
+```
+
+- `--gateway-server-name` is required with `--gateway-endpoint`: one per
+  endpoint in the same order, or one for all. It is the name the Gateway's
+  certificate carries, which is its enrolled name, not its hostname, so the
+  Agent does not derive it from the URL.
+- Each `--gateway-endpoint` must name the same endpoint as that Gateway's
+  `ssh.agent.advertise_url`. A Gateway asks for a dial-back at its advertise
+  URL, and the Agent refuses a dial-back to any endpoint other than the one
+  the request arrived on. The host compares case-insensitively and a missing
+  port means 443; anything else that differs refuses every session to the
+  node.
+- One endpoint is one Gateway. Several Gateways behind one load-balanced name
+  are not supported, because a dial-back token is valid only at the Gateway
+  that issued it.
+
 ## Non-root is enforced, not suggested
 
 The Agent refuses to start as root, before loading any credential. A root
 agent could read the node's host keys and impersonate the node, collapsing
-the platform's host-identity verification. Create a dedicated user:
+the platform's host-identity verification. The systemd unit below runs it
+under a dynamic user. To run it any other way, create a dedicated user:
 
 ```bash
 sudo useradd --system --home /var/lib/sessionlayer-agent --shell /usr/sbin/nologin sessionlayer-agent
@@ -121,6 +159,54 @@ configured. On a kernel that lacks Landlock (or its network-egress ABI,
 Linux ≥ 6.7), the Agent degrades with a loud, logged Accepted-Risk instead of
 refusing to start; `--require-full-landlock` turns that degrade into a
 startup failure for regimes that cannot accept it.
+
+## Run it under systemd
+
+`deploy/systemd/sessionlayer-agent.service` runs `sessionlayer-agent run`
+with the flags in `SESSIONLAYER_AGENT_ARGS`, read from
+`/etc/sessionlayer/agent.env`. `deploy/systemd/agent.env.example` is a
+complete one to copy from, with `--verify-self` and its three bundle files.
+Install the binary you verified above and the two files:
+
+```bash
+sudo install -m 0755 ./sessionlayer-agent-candidate /usr/local/bin/sessionlayer-agent
+sudo install -d -m 0755 /etc/sessionlayer
+sudo install -m 0644 deploy/systemd/agent.env.example /etc/sessionlayer/agent.env
+sudo cp deploy/systemd/sessionlayer-agent.service /etc/systemd/system/
+```
+
+Edit `/etc/sessionlayer/agent.env` for this node: its values are the example
+ones on this page, and the three `--self-*` files must be the bundles and
+trusted root of the release the binary came from.
+
+The unit runs with `DynamicUser=yes`, so no fixed user exists to own the
+join token file. Hand the token over as a systemd credential, which only this
+service can read, at the path the example's `--join-token-file` names:
+
+```bash
+sudo install -m 0600 /dev/null /etc/sessionlayer/agent-join-token
+# write the token into /etc/sessionlayer/agent-join-token
+sudo systemctl edit sessionlayer-agent
+```
+
+```ini
+[Service]
+LoadCredential=join-token:/etc/sessionlayer/agent-join-token
+```
+
+```bash
+sudo systemctl daemon-reload
+sudo systemctl enable --now sessionlayer-agent
+```
+
+`StateDirectory=sessionlayer-agent` gives the identity a stable
+`/var/lib/sessionlayer-agent` owned by the dynamic user on every start. A join
+token is single-use and read only on the first start, so once the identity is
+there the token file and the drop-in can go.
+
+The unit sets `RestartPreventExitStatus=3 4`, so it stops and stays failed on
+a terminal identity outcome instead of looping. `systemctl kill -s HUP
+sessionlayer-agent` renews the identity at once; SIGHUP reloads nothing else.
 
 ## Run it in a container
 
@@ -177,7 +263,7 @@ docker build -f deploy/Dockerfile -t sessionlayer-agent .
 > binary inside the image is compiled by the image build, so it is not the
 > released binary and the release's blob signature does not cover its bytes.
 > Pointing `--self-blob-bundle` at a downloaded release bundle refuses to
-> start (exit 2), correctly. The image's own signature and provenance are what
+> start (exit 1), correctly. The image's own signature and provenance are what
 > cover what is in it: verify the digest, deploy the digest.
 
 ## Deploy on Kubernetes
@@ -204,6 +290,27 @@ token for the audience the Control Plane validates
 (`join.audience`, matching `sessionlayer.agent-join.oidc.audience`). The
 `token` and `mtls` methods read a Secret you name in `join.existingSecret`.
 
+The chart keeps each Agent's identity on its node, in a `hostPath` at
+`persistence.hostPath` (default `/var/lib/sessionlayer-agent`). Create that
+directory on every node before you install, owned by the container's uid:
+
+```bash
+install -d -o 65532 -g 65532 -m 0700 /var/lib/sessionlayer-agent
+```
+
+`persistence.type` is `Directory`, so on a node without it the pod waits in
+`ContainerCreating` with a `hostPath type check failed` event naming the path.
+A node added later needs the same step, so for a node pool that scales put it
+in the node's bootstrap (cloud-init, user data or machine config).
+`DirectoryOrCreate` would have the kubelet create it root-owned `0755`, and
+`fsGroup` does not apply to a `hostPath`, so the Agent could not write there.
+
+`persistence.enabled=false` puts the identity in an `emptyDir`. The next pod
+start then re-joins, the Control Plane refuses a node whose identity is still
+active, and the pod exits 4 and stays down until you delete the node and issue
+a fresh join credential. That happens on every node reboot, image bump or
+rollout, so keep persistence on outside a throwaway cluster.
+
 Set `hostNetwork=true` for the DaemonSet's stated job. The Agent refuses any
 splice address that is not loopback, and a pod's loopback is not the node's, so
 without it `--splice-addr` reaches nothing and every session to the node fails
@@ -217,7 +324,7 @@ and works for nothing:
 | Condition | Why it refuses |
 |---|---|
 | `gateways` empty | The Agent would join the Control Plane, hold an identity, and serve no session. |
-| A `gateways` entry with no `serverName` | The binary's fallback is a development name, so the TLS handshake fails with nothing naming the cause. |
+| A `gateways` entry with no `serverName` | The binary refuses to start without one, and there is no default: the certificate carries the enrolled name, not the hostname. |
 | `failureDomain` on some entries but not all | The binary aligns the flags by position and refuses a partial list. |
 | `minControlChannels` above the number of entries | The Agent can never reach its own floor, so it never becomes healthy. |
 | No `trustAnchor.existingConfigMap` | The Agent pins the Control Plane's CA and performs no trust-on-first-use. |
@@ -239,8 +346,9 @@ static-validation-only status they ship with.
 
 | Exit | Meaning | What to do |
 |---|---|---|
-| 3 | clone detected: the identity's generation counter forked, and both copies are now locked | treat as a security event: investigate, then re-provision. The lock never auto-clears |
-| 4 | repair needed: the persisted identity state is unusable | re-provision the join credential |
+| 1 | any other failure, including `--verify-self` refusing the binary | fix the cause; a restart is then safe |
+| 3 | possible clone: the identity's generation counter forked, or the Control Plane refused a renewal as a generation mismatch, and the identity is now locked | treat as a security event: investigate, then re-provision. The lock never auto-clears |
+| 4 | repair needed: the Control Plane refused this identity (locked, unknown or rotated certificate, stale generation) | re-provision the join credential |
 
 On systemd, set `RestartPreventExitStatus=3 4` so the unit does not blindly
 restart into a lock it cannot clear. A Kubernetes DaemonSet cannot do this:
