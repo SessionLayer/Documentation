@@ -489,8 +489,9 @@ class Manifest:
         )
         self.vectors.append(v)
 
-    def add_check(self, name, group, description, **members):
-        self.vectors.append({"name": name, "group": group, "description": description, **members})
+    def add_check(self, name, group, description, kind, data):
+        """A vector without an object, in the slrec-v2.md Section 16.2 form."""
+        self.vectors.append({"name": name, "group": group, "description": description, "kind": kind, "data": data})
 
     def write(self) -> str:
         path = os.path.join(self.out_dir, "slrec2-vectors.json")
@@ -619,6 +620,13 @@ def build(out_dir: str) -> str:
     mf.key("A-compressed", public_der=compressed, kid=kid_a)
     hpke_rfc = ec.derive_private_key(int(HPKE_RFC_ENTRY["skRm"], 16), ec.SECP256R1())
     mf.key("hpke-rfc", private=hpke_rfc, kid=kid_of(hpke_rfc.public_key()))
+    mf.add_check(
+        "kid-compressed-spki",
+        "encoding",
+        "A's point in a compressed SPKI maps to A's kid",
+        "kid",
+        {"key": "A-compressed", "kid_hex": kid_a.hex()},
+    )
 
     recs = _basic_records()
 
@@ -788,10 +796,17 @@ def build(out_dir: str) -> str:
         "hpke-rfc-keys",
         "hpke",
         "the RFC 9180 entry's keys and info, sealed with an empty aad",
-        enc_hex=enc.hex(),
-        ct_hex=ct.hex(),
-        info_hex=HPKE_RFC_ENTRY["info"],
-        pt_hex=HPKE_RFC_ENTRY["encryptions0"]["pt"],
+        "hpke",
+        {
+            "key": "hpke-rfc",
+            "enc_hex": enc.hex(),
+            "ct_hex": ct.hex(),
+            "info_hex": HPKE_RFC_ENTRY["info"],
+            "pt_hex": HPKE_RFC_ENTRY["encryptions0"]["pt"],
+            "shared_secret_hex": HPKE_RFC_ENTRY["shared_secret"],
+            "key_hex": HPKE_RFC_ENTRY["key"],
+            "base_nonce_hex": HPKE_RFC_ENTRY["base_nonce"],
+        },
     )
 
     # ---- header (mutations of complete-basic, no cp_record)
@@ -1059,7 +1074,8 @@ def build(out_dir: str) -> str:
         "frame-nonces",
         "frame",
         "nonce and aad derivations",
-        nonces=[
+        "nonce-table",
+        [
             {"index": i, "type": t, "nonce_hex": nonce(i, t).hex(), "aad_hex": aad(i, t).hex()}
             for i in (0, 255, 256, 65536, 1 << 32, (1 << 34) - 1)
             for t in (DATA, FINAL)
@@ -1249,6 +1265,77 @@ def build(out_dir: str) -> str:
         "recording_id twice in the header record, the record's own id last",
         o,
         outcome("complete", "mismatch", w.plaintexts, field="recording_id"),
+        cp_record=c,
+    )
+
+    # ---- local: header records that are not R1/R3 conforming JSON. Step 6 cannot read a
+    # recording ID from them, so each is MISMATCH(recording_id) under its own true record.
+    # A reader that strips a BOM, accepts NaN or Infinity, decodes leniently (surrogates,
+    # UTF-16) or treats a placeholder string as "no header" would call these anchored.
+    hdr = header()
+    timestamp = b'"timestamp":1700000000'
+    header_cases = (
+        ("local-header-bom", "a UTF-8 byte-order mark before the header record (R1)", b"\xef\xbb\xbf" + hdr, False),
+        ("local-header-nan", "timestamp NaN: not RFC 8259 JSON", hdr.replace(timestamp, b'"timestamp":NaN'), False),
+        (
+            "local-header-infinity",
+            "timestamp Infinity: not RFC 8259 JSON",
+            hdr.replace(timestamp, b'"timestamp":Infinity'),
+            False,
+        ),
+        (
+            "local-header-negative-infinity",
+            "timestamp -Infinity: not RFC 8259 JSON",
+            hdr.replace(timestamp, b'"timestamp":-Infinity'),
+            False,
+        ),
+        (
+            "local-header-invalid-utf8",
+            "a 0xFF byte in a header string (RFC 3629)",
+            hdr.replace(b'"height":24', b'"height":24,"note":"\xff"'),
+            False,
+        ),
+        (
+            "local-header-encoded-surrogate",
+            "a UTF-8-encoded surrogate (ED A0 80) in a header string (RFC 3629)",
+            hdr.replace(b'"height":24', b'"height":24,"note":"\xed\xa0\x80"'),
+            False,
+        ),
+        (
+            "local-header-utf16",
+            "the header record in UTF-16LE with a byte-order mark",
+            b"\xff\xfe" + hdr[:-1].decode().encode("utf-16-le") + b"\n",
+            False,
+        ),
+        (
+            "local-header-recording-id-placeholder",
+            'recording_id "<n/a>", compared like any other value',
+            header("<n/a>"),
+            False,
+        ),
+        (
+            "local-header-large-exponent",
+            "timestamp 1e400: a valid RFC 8259 number, outside double range",
+            hdr.replace(timestamp, b'"timestamp":1e400'),
+            True,
+        ),
+    )
+    for name, description, first, anchored in header_cases:
+        o, c, w = write([first, event(0.5, "o", "hi\r\n")], rng=hashlib.sha256(name.encode()).digest())
+        expected = (
+            outcome("complete", "anchored", w.plaintexts)
+            if anchored
+            else outcome("complete", "mismatch", w.plaintexts, field="recording_id")
+        )
+        mf.add(name, "local", description, o, expected, cp_record=c)
+    o, c, w = write(budget=MIN_OBJECT_LEN + FRAME_HEADER_LEN + TAG_LEN + 50)
+    assert w.status == TRUNCATED and len(w.payload) == 50 and b"\n" not in w.payload
+    mf.add(
+        "local-truncated-inside-header",
+        "local",
+        "TRUNCATED inside the header record: step 6 does not apply",
+        o,
+        outcome("truncated", "anchored", w.plaintexts),
         cp_record=c,
     )
 
