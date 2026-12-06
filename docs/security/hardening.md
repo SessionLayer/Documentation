@@ -21,7 +21,7 @@ The quick self-audit:
 - [ ] 7. Gateway running the hardened profile; default-deny NetworkPolicy /
       firewall applied
 - [ ] 8. Agents verify-before-run with a CT-pinned `trusted_root.json`
-- [ ] 9. Break-glass FIDO2 keys are touch-required
+- [ ] 9. Break-glass FIDO2 keys require user verification
 - [ ] 10. HTTPS on every credential-bearing origin
 - [ ] 11. (HA only) NATS bus authenticated + TLS via a per-Gateway sidecar,
       never on the broker the Gateways dial; shared OIDC state key
@@ -424,21 +424,21 @@ and re-pin the trust root quarterly and on Sigstore rotation announcements.
 A fleet-wide verification failure right after a rotation is the stale-root
 symptom, and the fix is refresh-and-repin, never disabling verification.
 
-## 9. Touch-required FIDO2 break-glass keys
+## 9. Break-glass FIDO2 keys require user verification
 
-Provision every break-glass key with touch required: the
-`ssh-keygen -t ecdsa-sk` default, never `-O no-touch-required`. The
-platform cannot enforce user presence at the Gateway (accepted risk BG-1,
-see the [trust model](trust-model.md)); the key's own touch requirement is
-the control. Full procedure:
-[Break-glass access](../admin-guides/break-glass.md).
+Provision every break-glass key with `ssh-keygen -O verify-required` (an
+`ecdsa-sk` or `ed25519-sk` key), never with `-O no-touch-required`. The
+Gateway refuses a break-glass signature that does not assert both user
+presence and user verification, so a key generated any other way cannot open
+a break-glass session (see the [trust model](trust-model.md), BG-1). Full
+procedure: [Break-glass access](../admin-guides/break-glass.md).
 
-> **Warning:** unlike every other item on this list, this one has no
-> verification command. `GET /v1/breakglass/credentials` returns public
-> metadata that does not include the flag, and nothing else can read it, so a
-> registered credential cannot be surveyed for it afterwards. Treat it as a
-> provisioning gate rather than an audit: on a fleet you inherited with
-> credentials already registered, revoke and re-provision rather than assume.
+Verify it with a drill. `GET /v1/breakglass/credentials` cannot tell you how a
+key was generated: the public key carries no flags. A break-glass login with
+each registered key can, because a key without user verification is refused
+and the Gateway logs `reason=breakglass_user_verification_missing`. On a fleet
+you inherited, drill every credential. Revoke and re-provision any that is
+refused.
 
 ## 10. HTTPS everywhere
 

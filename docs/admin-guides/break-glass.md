@@ -27,22 +27,35 @@ distinct path with its own credentials, and every use:
 
 ## Provision FIDO2 keys (primary)
 
-Generate an `sk-ecdsa` key on the operator's hardware token:
+Generate an `ecdsa-sk` or `ed25519-sk` key on the operator's hardware token,
+with user verification required:
 
 ```bash
-ssh-keygen -t ecdsa-sk -f ~/.ssh/breakglass_sk -C "breakglass alice@example.com"
+ssh-keygen -t ecdsa-sk -O verify-required \
+  -f ~/.ssh/breakglass_sk -C "breakglass alice@example.com"
 ```
 
-> **Warning:** the key MUST require a physical touch: never pass
-> `-O no-touch-required`. The Gateway's SSH library verifies *possession* of
-> the hardware key but cannot assert the touch (user-presence) flag
-> server-side; touch is enforced by the authenticator itself. A
-> touch-required key is therefore an operator precondition, not a default
-> you get for free. A no-touch key would let malware on the operator's
-> machine use the token silently. This is a documented accepted risk (BG-1)
-> in the [trust model](../security/trust-model.md). Only `ecdsa-sk` keys
-> work; an `ed25519-sk` key is routed to the ordinary pin path, with an
-> operator log line telling you why.
+`ssh-keygen -t ed25519-sk -O verify-required ...` works the same way, if the
+token supports it.
+
+The Gateway accepts a break-glass login only when the key's signature asserts
+both **user presence** (a touch) and **user verification** (the token's PIN or
+biometric). So a stolen token alone is not enough, and neither is malware on
+the operator's machine using a token left plugged in. Two consequences:
+
+- Generate the key with `-O verify-required`, and never with
+  `-O no-touch-required`. A key generated without user verification is
+  registered without complaint, because a public key does not say how it was
+  generated, but it is refused at every break-glass login. Set the token's PIN
+  before generating the key.
+- A refused key goes on to the ordinary pin path like any other key. The
+  Gateway logs `outcome=policy_denied reason=breakglass_user_verification_missing`
+  (see the [Gateway runbook](../operations/gateway-runbook.md)). The Control
+  Plane is never asked, so the attempt records no activation and fires no
+  alert.
+
+Run a [drill](#run-drills) after registering a key: it is the only way to prove
+the key was generated with user verification.
 
 Register the public half: the second field of the `.pub` file is the key
 blob the API wants:
@@ -97,7 +110,8 @@ source.
 ## Using it
 
 The operator connects like any other session: `ssh` to the Gateway,
-offering the `sk` key (or entering a code at the prompt). Resolution
+offering the `sk` key (or entering a code at the prompt). `ssh` prompts for
+the token's PIN, and the token waits for a touch: both are needed. Resolution
 happens against the Control Plane over its own mTLS plane, independent of
 the OIDC IdP: a dead or compromised IdP does not take break-glass down with
 it.
@@ -170,6 +184,11 @@ designated drill node, then confirm the whole chain: the alert reached the
 pager, the activation appeared and was reviewed, the strict recording
 exists and replays. Rotate any operator's offline-code batch that the drill
 consumed.
+
+A key that the drill cannot use, with the Gateway logging
+`reason=breakglass_user_verification_missing`, was generated without user
+verification. Revoke it, re-generate it with `-O verify-required`, and
+register the new key.
 
 ## Limits of break-glass
 

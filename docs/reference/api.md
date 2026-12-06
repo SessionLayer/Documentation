@@ -428,16 +428,16 @@ Credential management and activation review for the emergency access path. All o
 
 A credential's public metadata is `id`, `keyFingerprint` (the OpenSSH SHA256 fingerprint),
 `skApplication`, `identity`, `allowedPrincipals`, `nodeIds`, `expiresAt`, `revokedAt`, `createdBy`
-and `createdAt`. Whether the key was registered touch-required is not among them, and there is
-nothing else to read it from: user presence is asserted by the authenticator at signing time, and
-the Gateway cannot check the flag server-side (accepted risk BG-1). Touch-required is a
-provisioning-time control. It cannot be audited after the fact, so a fleet you inherited has to be
-re-provisioned rather than surveyed.
+and `createdAt`. How the key was generated is not among them, because a public key does not
+carry it. User presence and user verification are flags on each signature, and the Gateway
+refuses a break-glass signature without both, so a key generated without `-O verify-required`
+registers but never authenticates. A [drill](../admin-guides/break-glass.md#run-drills) is how to check
+a registered key.
 
 | Operation | What it does | Notes |
 |---|---|---|
 | `GET /v1/breakglass/credentials` | List registered FIDO2 credentials | Public metadata only |
-| `POST /v1/breakglass/credentials` | Register a FIDO2 `sk-ecdsa` public key | Public material + fingerprint stored; an admin vouches for the key |
+| `POST /v1/breakglass/credentials` | Register a FIDO2 `sk-ecdsa-sha2-nistp256@openssh.com` or `sk-ssh-ed25519@openssh.com` public key | Public material + fingerprint stored; an admin vouches for the key; any other key type is a `400` |
 | `DELETE /v1/breakglass/credentials/{credentialId}` | Revoke a credential | Soft, idempotent |
 | `GET /v1/breakglass/offline-codes` | List offline-code metadata | Never the raw codes |
 | `POST /v1/breakglass/offline-codes` | Issue a batch of single-use offline codes | Raw codes returned exactly once |
