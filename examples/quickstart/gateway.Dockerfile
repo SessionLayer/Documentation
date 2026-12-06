@@ -9,13 +9,17 @@ RUN curl -fsSL "https://github.com/sigstore/cosign/releases/download/${COSIGN_VE
  && echo "${COSIGN_SHA256}  /usr/local/bin/cosign" | sha256sum -c - \
  && chmod +x /usr/local/bin/cosign
 WORKDIR /dl
-RUN curl -fsSLO "https://github.com/${GW_REPO}/releases/download/v${GW_TAG}/gateway" \
- && curl -fsSLO "https://github.com/${GW_REPO}/releases/download/v${GW_TAG}/gateway.cosign.sigstore.json" \
- && cosign verify-blob gateway \
-      --bundle gateway.cosign.sigstore.json \
+# Release assets are named <bin>-<version>-<os>-<arch>, each with a
+# <asset>.sigstore.json bundle beside it.
+RUN ASSET="sessionlayer-gateway-${GW_TAG}-linux-amd64" \
+ && curl -fsSLO "https://github.com/${GW_REPO}/releases/download/v${GW_TAG}/${ASSET}" \
+ && curl -fsSLO "https://github.com/${GW_REPO}/releases/download/v${GW_TAG}/${ASSET}.sigstore.json" \
+ && cosign verify-blob "${ASSET}" \
+      --bundle "${ASSET}.sigstore.json" \
       --certificate-identity "https://github.com/${GW_REPO}/.github/workflows/release.yml@refs/tags/v${GW_TAG}" \
       --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
- && chmod +x gateway
+ && mv "${ASSET}" sessionlayer-gateway \
+ && chmod +x sessionlayer-gateway
 
 # debian-slim, not distroless: the guide has the operator exec a shell in here,
 # which needs coreutils. A throwaway evaluation container, not the product's own
@@ -24,5 +28,5 @@ FROM debian:trixie-slim@sha256:020c0d20b9880058cbe785a9db107156c3c75c2ac944a6aa7
 RUN apt-get update \
  && apt-get install -y --no-install-recommends ca-certificates \
  && rm -rf /var/lib/apt/lists/*
-COPY --from=fetch /dl/gateway /usr/local/bin/gateway
-ENTRYPOINT ["/usr/local/bin/gateway"]
+COPY --from=fetch /dl/sessionlayer-gateway /usr/local/bin/sessionlayer-gateway
+ENTRYPOINT ["/usr/local/bin/sessionlayer-gateway"]
