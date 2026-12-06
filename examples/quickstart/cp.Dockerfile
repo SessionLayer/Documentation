@@ -1,4 +1,4 @@
-# syntax=docker/dockerfile:1
+# syntax=docker/dockerfile:1@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183
 # CP_TAG is the git release tag (what the release workflow signed as).
 # CP_JAR_VERSION is the jar's own filename version, from pom.xml's <version>.
 # They are equal today, but they remain separate build args because nothing

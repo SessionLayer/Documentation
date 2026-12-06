@@ -78,7 +78,7 @@ failure lands in your terminal, not in a `CrashLoopBackOff` an hour later:
 
 ```console
 $ helm template cp deploy/helm/sessionlayer-controlplane
-Error: execution error at (sessionlayer-controlplane/templates/deployment.yaml:25:28): sessionlayer-controlplane: set recording.worm.endpoint to your WORM object store's URL. The application's built-in default points at a development object store with a well-known credential.
+Error: execution error at (sessionlayer-controlplane/templates/deployment.yaml:25:28): sessionlayer-controlplane: set recording.worm.endpoint to your WORM object store's URL. The application has no default and refuses to start without one.
 ```
 
 Set that, and the next one names itself the same way:

@@ -31,6 +31,11 @@ jobs:
       - name: Contract drift check (contracts.lock)
         run: scripts/vendor-contracts.sh --check
 
+      # Every image a test, compose file, Dockerfile or workflow pulls is pinned by
+      # digest, so a moved, re-pushed or deleted tag cannot change what CI runs.
+      - name: Image references are pinned by digest
+        run: ./scripts/check-image-pins.sh
+
       - name: Build the recording decrypt tool image
         run: docker build -t decrypt-slrec examples/quickstart/tools
 
