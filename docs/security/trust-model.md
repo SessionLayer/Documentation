@@ -161,7 +161,8 @@ chain head lives in the same Postgres as the data, so an attacker with full
 database superuser control who also defeats the append-only trigger could
 rewrite history and its chain. The externally-anchored Merkle root that
 would defeat even that is deliberately deferred and not shipped. Do not
-design your compliance story around it. The same stance appears in the
+design your compliance story around it. This and the platform's other limits
+are listed in [Known limitations](../known-limitations.md). The same stance appears in the
 supply-chain verifier: release transparency is proven by Rekor's signed
 timestamp, not by a Merkle inclusion proof. Your levers: compliance-mode
 WORM, the off-box SIEM forward (your copy of the chain, outside the blast
