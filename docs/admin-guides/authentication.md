@@ -91,6 +91,37 @@ sign-in also refreshes the CP's group snapshot for the identity, which every
 later SSH connect is authorized against, whatever credential it uses. See
 [RBAC](rbac.md#where-an-identitys-groups-come-from).
 
+## How identities are named
+
+With the default `sessionlayer.oidc.identity-claim=email`, a person's
+principal is the email address the IdP marks verified, lower-cased and
+Unicode-composed (NFC). `Alice@Corp.Example` and `alice@corp.example` are one
+principal, so a role binding, rule, lock or pin written in either spelling
+applies to both. Only case and composition are folded:
+
+- `alice+ops@corp.example`, `a.lice@corp.example` and a Unicode domain's
+  `xn--` form are different principals. If your IdP delivers one mailbox under
+  several of these, key identities by an immutable claim instead
+  (`identity-claim=sub`, or `oid` on Entra ID).
+- An address with a character that could pass for a different one is refused
+  at sign-in, never folded: U+212A KELVIN SIGN, which lower-cases to `k`,
+  full-width letters, ligatures and other compatibility characters, spaces and
+  invisible characters (the PRECIS IdentifierClass rules of RFC 8264). So is a
+  domain ending in a dot.
+- Any other identity claim (`sub`, `oid`, `preferred_username`) is compared
+  exactly, case included.
+
+A service account's principal is `sa:<name>` (see
+[Machine identities](#machine-identities)), and no IdP claim may start with
+`sa:`.
+
+The same rules hold on every way into SSH. A user certificate's key id, or the
+identity your Vault key-id pattern captures, a pin, an OTP and a break-glass
+credential are all refused if they name an address that could pass for another.
+A certificate a user signs for themselves through Vault names a person, never a
+`sa:` principal; give a machine SSH access through a pin, or a certificate from
+a CA you run, issued for `sa:<name>`.
+
 ## Pinning: why the second login is silent
 
 After a successful device-flow or OTP login, the Gateway pins the public key
@@ -269,15 +300,19 @@ the new credential, deploy it, then revoke the old one.
 `GET /v1/service-accounts/{serviceAccountId}/credentials` marks a credential
 with under 14 days left as `expiringSoon`.
 
-Service accounts are first-class platform-RBAC principals: bind them platform
-roles like any user. Revocation is immediate: a revoked credential gets no new
-token, and a token already issued expires within the token lifetime.
+Service accounts are first-class platform-RBAC principals named `sa:<name>`:
+bind them platform roles under that principal, never the bare account name. No
+person's identity can start with `sa:`, so an account named like a person never
+holds that person's grants. Revocation is immediate: a revoked credential gets
+no new token, and a token already issued expires within the token lifetime.
 
 A machine token does not open SSH sessions: 1.0 has no token-to-SSH exchange.
 For machine SSH, give the machine a short-lived user certificate from a user CA
-the Gateway trusts, such as a Vault-issued one, or an admin-provisioned
-[pin](#pinning-why-the-second-login-is-silent) whose TTL is at most `sessionlayer.authz.max-grant-ttl`, and
-target that identity in data-plane rules.
+you run and the Gateway trusts, or an admin-provisioned
+[pin](#pinning-why-the-second-login-is-silent) whose TTL is at most `sessionlayer.authz.max-grant-ttl`,
+issued for `sa:<name>`, and target `sa:<name>` in data-plane rules. A
+certificate a user signs for themselves through Vault names a person, never a
+`sa:` principal.
 
 ## REST API authentication schemes
 

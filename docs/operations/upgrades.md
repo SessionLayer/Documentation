@@ -74,6 +74,16 @@ change replaces the whole container without one. Verifying the image digest
 before you pin it is the equivalent control, and it has to be a deliberate
 step, because nothing in a `helm upgrade` performs it for you.
 
+## Upgrading to 1.0
+
+1.0 needs a fresh database. A database written by a pre-1.0 build stores
+identities in spellings 1.0 no longer looks up (1.0 folds email identities to
+one spelling, see
+[How identities are named](../admin-guides/authentication.md#how-identities-are-named)).
+Rather than miss them, which would let a pin revocation revoke nothing, the
+Control Plane refuses to start on such a database and names the tables
+involved.
+
 ## Database migrations: expand and contract
 
 Migrations run automatically at Control Plane startup (Flyway) and follow
