@@ -153,8 +153,10 @@ qs_check() {
       qs_stderr_has "structure:    COMPLETE:"
       qs_stderr_has "authenticity: ANCHORED: the object matches the record's sizeBytes and contentDigest"
       qs_stderr_has "result:       COMPLETE and AUTHENTICATED against the operator-supplied Control Plane record"
-      [ "$(cat "$(qs_file stdout)")" = "$(head -2 session.cast)" ] ||
-        qs_fail "stdout is not the first two lines of session.cast"
+      # docker compose build prints its progress on stdout when it has no
+      # terminal; the block's own output is its last two lines.
+      [ "$(tail -2 "$(qs_file stdout)")" = "$(head -2 session.cast)" ] ||
+        qs_fail "stdout does not end with the first two lines of session.cast"
       head -1 session.cast >"$qs_out/steps/8.4.cast-header.json"
       # shellcheck disable=SC2016 # $s is jq's
       qs_jq "session.cast's header is not asciicast v2 for session $SESSION" "$qs_out/steps/8.4.cast-header.json" \

@@ -16,16 +16,10 @@ on:
   workflow_dispatch:
     inputs:
       artifacts:
-        description: "Control Plane and Gateway from: source (built from the refs below) or release (the signed releases compose.yaml names)"
+        description: "Control Plane and Gateway from: source (built from their main branches) or release (the signed releases compose.yaml names)"
         type: choice
         options: [source, release]
         default: source
-      cp_ref:
-        description: ControlPlane ref to build (source only)
-        default: main
-      gateway_ref:
-        description: Gateway ref to build (source only)
-        default: main
 
 permissions:
   contents: read
@@ -47,8 +41,10 @@ jobs:
       # that moves those tags to 1.x changes this default to release, so the
       # nightly and pull requests install exactly what a reader installs.
       ARTIFACTS: ${{ inputs.artifacts || 'source' }}
-    # No build caches: the two builds take about three minutes cold, and a
-    # cache saved from a dispatch-chosen ref would feed later runs on main.
+    # Always the two repositories' main, and no build caches: code from a
+    # dispatch-chosen ref would run with this repository's cache scope on main.
+    # The two builds take about three minutes cold. To try a branch, build it
+    # and run scripts/run-quickstart.sh --artifacts source locally.
     steps:
       - name: Checkout Documentation
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -66,7 +62,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: SessionLayer/ControlPlane
-          ref: ${{ inputs.cp_ref || 'main' }}
+          ref: main
           path: ControlPlane
 
       - name: Checkout Gateway
@@ -74,7 +70,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: SessionLayer/Gateway
-          ref: ${{ inputs.gateway_ref || 'main' }}
+          ref: main
           path: Gateway
 
       - name: Set up JDK 25
