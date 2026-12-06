@@ -6,6 +6,11 @@ on:
   pull_request:
   push:
     branches: [main]
+  # Nightly on main, so the checks are re-run without a commit: a pinned tool,
+  # base image or package the build fetches that stops resolving fails here the
+  # day it happens rather than on the next docs change.
+  schedule:
+    - cron: "47 3 * * *"
 
 permissions:
   contents: read
