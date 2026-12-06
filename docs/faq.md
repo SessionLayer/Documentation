@@ -53,9 +53,10 @@ passes. A refused bare-key login against a node is the design working. See
 
 ## Do users need to install anything?
 
-No. Stock OpenSSH is the supported client: `ssh`, `sftp`, `scp`, ProxyJump,
-and `ControlMaster` all work. Setup is a few lines of `~/.ssh/config` (or a
-one-line shell alias), depending on the addressing mode. See
+No. Stock OpenSSH is the supported client: `ssh`, `sftp`, `scp`, and
+`ControlMaster` all work. Setup is a few lines of `~/.ssh/config` (or a
+one-line shell alias), depending on the addressing mode. Gateway-terminated
+ProxyJump is experimental in 1.0 and off by default. See
 [SSH access](user-guide/ssh-access.md).
 
 ## Do I need an Agent on every node?

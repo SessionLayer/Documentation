@@ -315,13 +315,14 @@ new anchor before the node starts presenting it, or sessions abort in the gap.
 ## How users address a node: name → id
 
 Users always dial a node by its name (`web-01`), carried inside the SSH
-connection: `ssh deploy%web-01@gw.example.com`, wildcard DNS, or ProxyJump.
+connection: `ssh deploy%web-01@gw.example.com` or wildcard DNS (ProxyJump is
+experimental in 1.0 and off by default).
 The Gateway extracts the name and the Control Plane resolves it to the
 node's id server-side during authorization. An unknown name gets the same
 generic "access denied by policy" as any other denial, so probing for node
 existence tells an attacker nothing.
 
-The three addressing modes and their client setup are covered in
+The addressing modes and their client setup are covered in
 [SSH access](../user-guide/ssh-access.md).
 
 ## Quarantine a node

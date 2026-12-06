@@ -94,11 +94,26 @@ certificate TTL has elapsed, jittered to de-synchronize a fleet.
 |---|---|---|---|
 | `ssh.proxy.lb_cidrs` | list of CIDR | empty (off) | Trusted load-balancer CIDRs. Empty: PROXY protocol off, the TCP peer IP is the source. Non-empty: PROXY v2 is required from LB peers (missing/malformed rejected) and a non-LB peer is rejected outright: both directions fail closed. |
 
-### ProxyJump host certificates (`ssh.proxy_jump`)
+### ProxyJump host certificates (`ssh.proxy_jump`, experimental)
+
+EXPERIMENTAL in 1.0 and outside the compatibility promise. While enabled, and
+logged as a warning at every start:
+
+1. `ssh -L` is unavailable: every `direct-tcpip` request is taken as a jump hop.
+2. Jump hops skip per-channel admission.
+3. The Control Plane signs a host certificate for any principal an
+   authenticated user names, before any authorization.
+4. Hops are outside the connection caps, and each gets a fresh
+   authentication-attempt budget.
+5. Deny and lock enforcement on hops has no test through a real Control
+   Plane.
+
+Clients verify the Gateway on this path only through an `@cert-authority`
+line for the host CA; see [SSH access](../user-guide/ssh-access.md).
 
 | Key | Type | Default | Effect |
 |---|---|---|---|
-| `ssh.proxy_jump.enabled` | boolean | `false` | Terminate `ssh -J gw.example.com deploy@web-01` at the Gateway, presenting a host-CA-signed certificate for the node (no TOFU with one `@cert-authority` line). Off, a `direct-tcpip` forward is refused. |
+| `ssh.proxy_jump.enabled` | boolean | `false` | Experimental. Terminate `ssh -J gw.example.com deploy@web-01` at the Gateway, presenting a host-CA-signed certificate for the node (no TOFU with one `@cert-authority` line). Off, a `direct-tcpip` request is a local port forward, gated on `port_forward_local`. |
 
 ### Device flow (`ssh.device_flow`)
 

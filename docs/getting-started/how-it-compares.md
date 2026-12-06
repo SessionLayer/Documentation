@@ -7,7 +7,7 @@ features, and each one links to the page that explains the trade.
 ## What SessionLayer is
 
 - SSH access for a Linux fleet, from stock OpenSSH clients. No custom
-  client, no wrapper binary required: `ssh`, `sftp`, `scp`, `ProxyJump`, and
+  client, no wrapper binary required: `ssh`, `sftp`, `scp`, and
   `~/.ssh/config` work as-is. The platform's client-side footprint can be as
   small as one `known_hosts` line.
 - A terminating, recording proxy. The Gateway decrypts and re-encrypts every

@@ -81,9 +81,6 @@ if [ ! -f "$STATE/gateway.json" ]; then
     "listen_addr": "0.0.0.0:2222",
     "host_key_path": "/var/lib/sessionlayer-gateway/ssh_host_key",
     "node_dns_suffixes": ["nodes.example.com"],
-    "proxy_jump": {
-      "enabled": true
-    },
     "recorder": {
       "require_https": false
     }

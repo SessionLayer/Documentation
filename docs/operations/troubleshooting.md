@@ -207,8 +207,9 @@ are deliberately plainer, a channel-open or request failure with no reason
 detail, so check the rule grants the matching capability
 (`port_forward_local`, `port_forward_remote`, `x11`) before debugging the
 network; a granted `-L` can also fail because the node dials the target and
-cannot reach it. In ProxyJump mode every `direct-tcpip` channel is the jump
-hop, so `-L` is structurally unavailable there regardless of any grant.
+cannot reach it. In experimental ProxyJump mode every `direct-tcpip` channel
+is the jump hop, so `-L` is structurally unavailable there regardless of any
+grant.
 Agent forwarding is refused always, everywhere, by design; granting
 `agent_forward` does not stop the refusal. With `ControlMaster`
 multiplexing, each new channel re-checks capability, expiry, and locks
