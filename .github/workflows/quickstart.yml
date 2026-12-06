@@ -47,6 +47,8 @@ jobs:
       # that moves those tags to 1.x changes this default to release, so the
       # nightly and pull requests install exactly what a reader installs.
       ARTIFACTS: ${{ inputs.artifacts || 'source' }}
+    # No build caches: the two builds take about three minutes cold, and a
+    # cache saved from a dispatch-chosen ref would feed later runs on main.
     steps:
       - name: Checkout Documentation
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -81,21 +83,12 @@ jobs:
         with:
           distribution: corretto
           java-version: "25"
-          cache: maven
-          cache-dependency-path: ControlPlane/pom.xml
 
       - name: Install Rust toolchain
         if: env.ARTIFACTS == 'source'
         uses: dtolnay/rust-toolchain@6c977a6ca4077a0ceb28ffbe03f59d46e9ac8772 # pinned commit (action publishes no semver tags)
         with:
           toolchain: "1.97.1"
-
-      - name: Cache cargo build
-        if: env.ARTIFACTS == 'source'
-        uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
-        with:
-          workspaces: Gateway
-          cache-on-failure: true
 
       - name: Install protoc
         if: env.ARTIFACTS == 'source'
@@ -146,3 +139,32 @@ jobs:
             !${{ runner.temp }}/quickstart/images/*/dl
           if-no-files-found: ignore
           retention-days: 14
+
+  # A failed nightly run on main opens one tracking issue labelled
+  # nightly-failure, or comments on the one already open, as ci.yml does.
+  nightly-failure:
+    needs: [quickstart]
+    if: failure() && github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - name: Open or update the nightly-failure issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          WORKFLOW: ${{ github.workflow }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          gh label create nightly-failure --color B60205 \
+            --description "A scheduled run on main failed" 2>/dev/null || true
+          printf -v body "The nightly \`%s\` run on \`main\` failed: %s" "$WORKFLOW" "$RUN_URL"
+          issue=$(gh issue list --label nightly-failure --state open --limit 1 --json number --jq '.[0].number // empty')
+          if [ -n "$issue" ]; then
+            gh issue comment "$issue" --body "$body"
+          else
+            gh issue create --title "Nightly CI is failing on main" --label nightly-failure \
+              --body "$body"$'\n\n'"Each later failed night is added here as a comment. Close this issue once main is green again."
+          fi

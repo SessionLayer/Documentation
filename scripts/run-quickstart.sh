@@ -180,6 +180,7 @@ qs_check() {
 qs_show() {
   echo "--- stdout"
   cat "$(qs_file stdout)"
+  [ -z "$(tail -c 1 "$(qs_file stdout)")" ] || echo
   echo "--- stderr (last $1 lines; all of it in steps/$qs_current.stderr)"
   tail -n "$1" "$(qs_file stderr)"
 }
@@ -394,9 +395,11 @@ fi
 # shellcheck disable=SC2329 # the runner's EXIT trap
 teardown() {
   if [ -n "$(docker compose -p "$project" ps -a -q 2>/dev/null)" ]; then
-    echo "==> removing the stack the guide left running"
     docker compose -p "$project" logs --no-color --timestamps >"$out/compose.log" 2>&1 || true
     docker compose -p "$project" ps -a >"$out/compose-ps.txt" 2>&1 || true
+    echo "==> the stack's last log lines (all of them in compose.log)"
+    tail -n 80 "$out/compose.log"
+    echo "==> removing the stack the guide left running"
     docker compose -f "$compose_file" --profile tools down -v --remove-orphans || true
   fi
 }
