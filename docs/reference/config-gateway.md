@@ -321,7 +321,7 @@ subcommands are useful when diagnosing a node, and neither reads or needs a vali
 |---|---|---|
 | `sessionlayer-gateway --config <PATH>` | FROZEN | Run the daemon against that config. Global: it also applies to the subcommands below. |
 | `sessionlayer-gateway health` | FROZEN | Print a static JSON self-report and exit. |
-| `sessionlayer-gateway io-backend [--request epoll\|uring]` | INTERNAL | Print which async-I/O reactor a request would actually resolve to, and exit. |
+| `sessionlayer-gateway io-backend [--request epoll\|uring]` | EXPERIMENTAL | Print which async-I/O reactor a request would actually resolve to, and exit. |
 | `sessionlayer-gateway --version` | FROZEN | Print the version and the supported gRPC and wire protocol ranges. |
 | `sessionlayer-gateway --version-json` | FROZEN | Print the version descriptor as JSON, in the shape of the Control Plane's `GET /v1/version` body, and exit. |
 
