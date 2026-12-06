@@ -152,16 +152,24 @@ expires.
 | `ssh.reeval.lock_expiry_skew_secs` | int (s) | `30` | Clock-skew margin on lock expiry (a deny expires late). Deny fails closed in both directions. |
 | `ssh.reeval.lock_feed_unhealthy_after_secs` | int (s) | `30` | The lock feed is unhealthy after this long with no event or heartbeat; unhealthy forces per-channel re-validation. |
 | `ssh.reeval.lock_feed_connect_timeout_secs` | int (s) | `5` | Bound on establishing the lock-feed mTLS stream. |
-| `ssh.reeval.mid_session_expiry` | mode | `run_to_ttl` | What happens to a live standing/JIT session at grant expiry (modes below). A lock always overrides with immediate teardown. |
-| `ssh.reeval.mid_session_grace_secs` | int (s) | `30` | Grace window for `grace_then_kill` between grant expiry and teardown. |
+| `ssh.reeval.mid_session_expiry` | mode | `run_to_ttl` | What happens to a live standing session at grant expiry (modes below). JIT and break-glass sessions have their own keys. A lock always overrides with immediate teardown. |
+| `ssh.reeval.mid_session_grace_secs` | int (s) | `30` | Grace window for `grace_then_kill` between grant expiry and teardown, for every access model. |
 
 New privileged channels are refused once the grant expires in every mode. The three expiry modes:
 
 | Mode | Behavior |
 |---|---|
-| `run_to_ttl` | In-flight channels run to their natural close. Least disruptive; the default for standing access. |
+| `run_to_ttl` | In-flight channels run to their natural close. Least disruptive; the default for standing access, where the session is still bounded by locks. |
 | `grace_then_kill` | Wait the grace window, then tear the session down. |
 | `hard_kill` | Tear the session down immediately at expiry. |
+
+The Gateway picks the key by the access model in the Control Plane's signed decision context.
+
+### JIT (`ssh.jit`)
+
+| Key | Type | Default | Effect |
+|---|---|---|---|
+| `ssh.jit.mid_session_expiry` | mode | `grace_then_kill` | Expiry behavior for JIT sessions. A JIT grant expires at the end of its approved window, so the default ends the session there, after `ssh.reeval.mid_session_grace_secs`. `run_to_ttl` lets a JIT session outlive its window. |
 
 ### Break-glass (`ssh.break_glass`)
 
