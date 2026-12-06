@@ -13,6 +13,9 @@ every manifest key (Section 16.3), and the limits of Section 10.7 with a faked l
 --vectors runs another manifest in the same format the same way. That is the hook for
 the generated vectors Contracts publishes at contracts/recording/vectors/ (Section
 16.1): pass their slrec2-vectors.json, and the objects/ directory next to it is used.
+A vector without an object carries a `kind`: `hpke`, `nonce-table` and `kid` are
+checked against the tool; `writer-only` and `hedge-tag1` are writer obligations, listed
+as notes; any other kind fails, so a new kind is never skipped silently.
 
 --tool names the decrypt_slrec.py under test; the default is the one next to tests/.
 """
@@ -151,6 +154,42 @@ def check_object_vector(tool: str, work: str, manifest_dir: str, key_files: dict
     return problems
 
 
+def check_derivation(checks: Checks, tool, keys: dict, private: dict, vec: dict, name: str) -> list:
+    """A vector without an object (slrec-v2.md Section 16.2): `kind` names the check."""
+    data, problems = vec["data"], []
+    if vec["kind"] == "hpke":
+        enc, ct, info = (bytes.fromhex(data[k]) for k in ("enc_hex", "ct_hex", "info_hex"))
+        sk = private[data["key"]]
+        shared, key, base_nonce = tool.hpke_context(enc, sk, info)
+        for field, value in (("shared_secret_hex", shared), ("key_hex", key), ("base_nonce_hex", base_nonce)):
+            if field in data and value.hex() != data[field]:
+                problems.append(field)
+        if tool.hpke_open(enc, sk, info, ct).hex() != data["pt_hex"]:
+            problems.append("the tool's HPKE does not open it")
+        try:
+            from cryptography.hazmat.primitives import hpke
+        except ImportError:
+            checks.notes.append(f"{name}: cryptography {_pyca_version()} has no HPKE; library cross-check not run")
+        else:
+            suite = hpke.Suite(hpke.KEM.P256, hpke.KDF.HKDF_SHA256, hpke.AEAD.AES_256_GCM)
+            if suite.decrypt(enc + ct, sk, info).hex() != data["pt_hex"]:
+                problems.append("cryptography's HPKE does not open it")
+    elif vec["kind"] == "nonce-table":
+        for row in data:
+            if (
+                tool.frame_nonce(row["index"], row["type"]).hex() != row["nonce_hex"]
+                or tool.frame_aad(row["index"], row["type"]).hex() != row["aad_hex"]
+            ):
+                problems.append(f"index {row['index']} type {row['type']}")
+    elif vec["kind"] == "kid":
+        public = serialization.load_der_public_key(bytes.fromhex(keys[data["key"]]["public_spki_der_hex"]))
+        if tool.kid_of(public).hex() != data["kid_hex"]:
+            problems.append(f"kid {tool.kid_of(public).hex()}, want {data['kid_hex']}")
+    else:
+        problems.append(f"unknown kind {vec['kind']!r}; extend this runner")
+    return problems
+
+
 def check_manifest(checks: Checks, tool_path: str, tool, manifest_path: str, prefix: str) -> None:
     with open(manifest_path) as f:
         manifest = json.load(f)
@@ -178,43 +217,19 @@ def check_manifest(checks: Checks, tool_path: str, tool, manifest_path: str, pre
             problems.append(f"kid {tool.kid_of(public).hex()}, want {entry['kid_hex']}")
         checks.result(f"{prefix}key {name}: kid", problems)
 
-    object_vectors = [v for v in manifest["vectors"] if "object_b64" in v or "object_file" in v]
+    object_vectors = [v for v in manifest["vectors"] if "kind" not in v]
     for vec in manifest["vectors"]:
-        if vec in object_vectors:
+        if "kind" not in vec:
             continue
-        problems = []
-        if vec["name"] == "hpke-rfc-keys":
-            got = tool.hpke_open(
-                bytes.fromhex(vec["enc_hex"]),
-                private["hpke-rfc"],
-                bytes.fromhex(vec["info_hex"]),
-                bytes.fromhex(vec["ct_hex"]),
-            )
-            if got.hex() != vec["pt_hex"]:
-                problems.append("the tool's HPKE does not open it")
-            try:
-                from cryptography.hazmat.primitives import hpke
-            except ImportError:
-                checks.notes.append(
-                    f"{prefix}hpke-rfc-keys: cryptography {_pyca_version()} has no HPKE; library cross-check not run"
-                )
-            else:
-                suite = hpke.Suite(hpke.KEM.P256, hpke.KDF.HKDF_SHA256, hpke.AEAD.AES_256_GCM)
-                opened = suite.decrypt(
-                    bytes.fromhex(vec["enc_hex"] + vec["ct_hex"]), private["hpke-rfc"], bytes.fromhex(vec["info_hex"])
-                )
-                if opened.hex() != vec["pt_hex"]:
-                    problems.append("cryptography's HPKE does not open it")
-        elif vec["name"] == "frame-nonces":
-            for row in vec["nonces"]:
-                if (
-                    tool.frame_nonce(row["index"], row["type"]).hex() != row["nonce_hex"]
-                    or tool.frame_aad(row["index"], row["type"]).hex() != row["aad_hex"]
-                ):
-                    problems.append(f"index {row['index']} type {row['type']}")
-        else:
-            problems.append("a vector without an object, and no check for it here; extend this runner")
-        checks.result(f"{prefix}{vec['name']}", problems)
+        name = f"{prefix}{vec['name']}"
+        if vec["kind"] in ("writer-only", "hedge-tag1"):
+            checks.notes.append(f"{name}: a writer obligation ({vec['kind']}); nothing for a reader to check")
+            continue
+        try:
+            problems = check_derivation(checks, tool, manifest["keys"], private, vec, name)
+        except Exception:
+            problems = [traceback.format_exc()]
+        checks.result(name, problems)
 
     def one(vec):
         with tempfile.TemporaryDirectory(prefix="slrec2-") as work:
@@ -343,6 +358,26 @@ def check_tool(checks: Checks, tool_path: str, tool, manifest_path: str) -> None
     if "ls" in text:
         problems.append("keystrokes were rendered")
     checks.result("--text renders output events with control sequences removed", problems)
+
+    # R8: a header record that is not UTF-8 JSON without a BOM is reported as not conforming,
+    # and the events after it are still shown.
+    problems = []
+    for name in (
+        "local-header-bom",
+        "local-header-nan",
+        "local-header-infinity",
+        "local-header-invalid-utf8",
+        "local-header-encoded-surrogate",
+        "local-header-utf16",
+    ):
+        bad_path = os.path.join(work, f"{name}.slrec")
+        with open(bad_path, "wb") as f:
+            f.write(base64.b64decode(vectors[name]["object_b64"]))
+        run = run_tool(tool_path, ["--key", key_path, "--text", bad_path])
+        stderr = run.stderr.decode("utf-8", "replace")
+        if run.returncode != 2 or run.stdout.decode("utf-8") != "hi\n" or "the first is record 1" not in stderr:
+            problems.append(f"{name}: exit {run.returncode}, stdout {run.stdout[:40]!r}")
+    checks.result("--text reports a non-conforming header record (R8)", problems)
 
     # The raw payload is not written to a terminal.
     master, slave = pty.openpty()
