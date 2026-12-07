@@ -109,10 +109,11 @@ release, after the fleet has settled. Consequences for you:
 ## Renamed configuration properties
 
 These renames happened before 1.0.0, and nothing falls back to the old names.
-The Control Plane reads the new name, finds nothing, and takes its default, so
-a value you raised on purpose reverts without an error anywhere. Check this
-list before you roll the Control Plane. From 1.0.0 on, a renamed key keeps its
-old name as an alias until the next major release.
+A 1.0 deployment is a new install, but if you write its configuration from a
+pre-1.0 one, the Control Plane reads the new name, finds nothing, and takes its
+default, so a value you raised on purpose reverts without an error anywhere.
+Check this list when you carry configuration across. From 1.0.0 on, a renamed
+key keeps its old name as an alias until the next major release.
 
 The rotation provisioning bound is no longer Azure's timeout. It is
 `sessionlayer.ca.provision-timeout` (default `PT10S`), and it bounds

@@ -8,16 +8,17 @@ The split by component:
 
 - The Control Plane exposes Micrometer meters at `/actuator/prometheus` and can export OTLP traces.
   That endpoint requires the `metrics:read` permission; an unauthenticated scrape gets `401`.
-- The Gateway and Agent emit OTLP traces only. The [Tier-0](glossary.md) data plane deliberately
-  carries no metrics pipeline; their rate/error/duration metrics are derived centrally from spans by
-  an OpenTelemetry Collector (below).
+- The Gateway exports OTLP traces and a small set of OTLP meters: two gauges and six counters
+  ([Gateway meters](#gateway-meters)). The Agent exports OTLP traces only. The
+  [Tier-0](glossary.md) data plane carries no request-level metrics: rate, errors and duration for
+  both are derived centrally from spans by an OpenTelemetry Collector (below).
 
 ## Enabling export
 
 | Component | Metrics | Traces |
 |---|---|---|
 | Control Plane | `/actuator/prometheus`, gated on `metrics:read` (see below) | OTLP, off by default; enable by setting both `management.otlp.tracing.export.enabled=true` and `management.otlp.tracing.endpoint` (service name via `management.opentelemetry.resource-attributes.service.name`, default `sessionlayer-controlplane`; sampling via `management.tracing.sampling.probability`) |
-| Gateway | none (span-derived) | OTLP, on only when `OTEL_EXPORTER_OTLP_ENDPOINT` is set; service name `sessionlayer-gateway` (`OTEL_SERVICE_NAME` overrides) |
+| Gateway | OTLP meters ([Gateway meters](#gateway-meters)), exported with the traces; request metrics span-derived | OTLP, on only when `OTEL_EXPORTER_OTLP_ENDPOINT` is set; service name `sessionlayer-gateway` (`OTEL_SERVICE_NAME` overrides) |
 | Agent | none (span-derived) | Same convention; service name `sessionlayer-agent` |
 
 ### Scraping the Control Plane
@@ -115,6 +116,29 @@ high-cardinality, so they never appear as tags; they live on the trace instead. 
 > reports the same value. On a scaled-out deployment aggregate it with `max` (or last), never `sum`:
 > summing double-counts. It reads 0 until the first refresh (about one
 > `sessionlayer.session-limits.gauge-refresh` interval after boot).
+
+## Gateway meters
+
+The Gateway exports these over OTLP whenever `OTEL_EXPORTER_OTLP_ENDPOINT` is set, beside its traces.
+Every attribute value comes from a closed set: no session, node, Agent or identity id, and no
+address, ever reaches a Gateway meter. The relay, presence and `node_unreachable` counters are
+EXPERIMENTAL in 1.0, like the relay protocol they count ([Known limitations](../known-limitations.md#experimental-in-10)).
+
+| Meter | Type | Attributes | Meaning |
+|---|---|---|---|
+| `sessionlayer.gateway.live_sessions` | gauge | none | Active outer-leg SSH sessions on this Gateway. |
+| `sessionlayer.gateway.lock_feed_healthy` | gauge | none | `1` while the Control Plane lock feed is healthy, else `0`; while it is `0` the Gateway fails closed. |
+| `sessionlayer.gateway.node_unreachable` | counter | `reason` (the fail-closed cause, listed below the table), `layer` (`route`/`dial`/`session`) | Fail-closed node-reachability failures. One failure can be counted at `route` or `dial` and again at `session`, so do not sum across layers: `layer="session"` is the count users saw. |
+| `sessionlayer.gateway.peer_relays_served` | counter | none | Peer relays this Gateway began serving as a node's owner. |
+| `sessionlayer.gateway.peer_relays_closed` | counter | none | Peer relays that finished. Served minus closed is the relays in flight. |
+| `sessionlayer.gateway.peer_relays_declined` | counter | `reason` (`local_dial`/`connect`/`handshake`/`tls`) | Dial-back signals this Gateway refused to serve; the ingress Gateway times out. |
+| `sessionlayer.gateway.presence_transitions` | counter | `transition` (`acquired`/`standby`/`released`/`release_failed`) | Changes in this Gateway's Control Plane-confirmed ownership of a node. |
+| `sessionlayer.gateway.presence_heartbeat_failures` | counter | `reason` (`unreachable`/`circuit_open`/`timeout`/`rpc`) | Presence heartbeats that failed. The Gateway does not own the node for that tick. |
+
+`node_unreachable`'s `reason` is one of `no_fresh_owner`, `relay_ledger_full`, `coordination_publish_failed`, `relay_rejected`, `relay_timeout`, `no_agent_registered`, `lock_feed_unhealthy`, `agent_locked`, `agent_signal_saturated`, `agent_disconnected`, `dial_back_timeout`, `missed_heartbeats`, `no_node_connection`, `no_host_verification_material`, `agent_node_without_name`, `node_connect_failed`, `inner_keypair_failed`, `inner_cert_rejected`, `inner_cert_unparseable`, `inner_key_unusable`, `host_verification_failed`, `inner_handshake_failed`, `channel_open_failed`, `outer_channel_lost`, `local_forward_dial_failed`, `remote_forward_bind_failed` and `host_cert_unavailable`.
+
+Through a Prometheus exporter these follow the renaming above: dots become underscores and counters
+gain `_total`, as in `sessionlayer_gateway_node_unreachable_total{layer="session"}`.
 
 ## Spans
 
