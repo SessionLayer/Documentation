@@ -300,7 +300,7 @@ as how stale this page might be.
 | Component | Sev | Plain meaning |
 |---|---|---|
 | CP | med | the restricted `cp_runtime` DB password is set once at first migration from a placeholder and has no in-app rotation. The Control Plane refuses to start on a published default or placeholder, so set a real one before first boot and rotate via `ALTER ROLE` ([hardening](hardening.md)); blast radius is capped by the role's grants |
-| CP | med | CA rotation does not verify your fleet's trust distribution finished before the old key drains. Sequence your config management ([Certificate authorities](../admin-guides/certificate-authorities.md)) |
+| CP | med | CA rotation does not verify your fleet's trust distribution finished before you promote the incoming key. Sequence your config management ([Certificate authorities](../admin-guides/certificate-authorities.md)) |
 | CP | med | if audit partition create-ahead lapses for months, recovering rows from the DEFAULT partition is a documented manual DBA procedure; inserts never fail meanwhile |
 | CP | med | some config families (CAs, node/JIT/capability policies, service accounts, break-glass) have no read-only permission; reading them requires the management permission |
 | CP | med | replay/export URLs are un-revocable within their 5-minute TTL (ciphertext-only, single-object) |

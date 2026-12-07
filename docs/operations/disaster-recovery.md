@@ -349,9 +349,9 @@ what each one signs and how rotation works; this table is the incident view.
 
 | CA | If the private key leaks | If it is only lost | Recovery |
 |---|---|---|---|
-| `user` | An attacker mints user certificates the Gateway's outer leg accepts and impersonates any identity they name. Authentication only: every connection still runs full authorization, and no node trusts this CA. | Nothing in the Control Plane signs with it, so platform behavior is unchanged. Whatever issuer actually mints your user certificates is what broke. | Lock the affected identities, then rotate. Clients keep verifying through the overlap. |
-| `session` | Total compromise of every node. The holder mints a certificate any node's `sshd` accepts, for any principal, without going through a Gateway: no authorization, no lock check, no recording, no audit event. | No new sessions anywhere. Signing fails closed, the signer health indicator goes down, and live sessions run on undisturbed. | Lock first, replace the key second, and get the incoming key into every node's `TrustedUserCAKeys` before the outgoing one stops being trusted. |
-| `host` | An attacker mints host certificates that clients trusting this CA through `@cert-authority` accept, so they can impersonate the Gateway's ProxyJump front door. It grants no session and produces nothing a node's `sshd` accepts. The inner leg is unaffected: the Gateway accepts only a host certificate the Control Plane supplied and bound to the key the node presents at KEX. | ProxyJump host-certificate signing fails closed. Node host verification keeps working from material already stored. | Replace the key, then redistribute `@cert-authority` lines before the old one stops being trusted. |
+| `user` | An attacker mints user certificates the Gateway's outer leg accepts and impersonates any identity they name. Authentication only: every connection still runs full authorization, and no node trusts this CA. | Nothing in the Control Plane signs with it, so platform behavior is unchanged. Whatever issuer actually mints your user certificates is what broke. | Lock the affected identities, then rotate, promote, and drain the leaked key with `force`. The user CA has no drain wait. |
+| `session` | Total compromise of every node. The holder mints a certificate any node's `sshd` accepts, for any principal, without going through a Gateway: no authorization, no lock check, no recording, no audit event. | No new sessions anywhere. Signing fails closed, the signer health indicator goes down, and live sessions run on undisturbed. | Lock first, then rotate, and get the incoming key into every node's `TrustedUserCAKeys` before you promote it. Then drain the leaked key with `force`. |
+| `host` | An attacker mints host certificates that clients trusting this CA through `@cert-authority` accept, so they can impersonate the Gateway's ProxyJump front door. It grants no session and produces nothing a node's `sshd` accepts. The inner leg is unaffected: the Gateway accepts only a host certificate the Control Plane supplied and bound to the key the node presents at KEX. | ProxyJump host-certificate signing fails closed. Node host verification keeps working from material already stored. | Rotate, add the incoming key's `@cert-authority` line on every ProxyJump client before you promote it, then drain the leaked key with `force`. |
 | `mtls` | An attacker mints a decision-context signing leaf and forges signed authorization decisions, and impersonates the Control Plane to every Gateway and Agent that pins this CA. It cannot mint anything a node accepts; that is the session CA's job. | The Control Plane will not start: it mints its own gRPC server certificate from this CA at every boot and aborts fail-closed if it cannot. | Not reachable through `/v1/cas`. See [Rebuild the internal mTLS CA](#rebuild-the-internal-mtls-ca). |
 
 > **Note:** the `user`/`session`/`host` rows above assume the `local` backend, still the default.
@@ -381,20 +381,27 @@ adoptions, to bring the kind back onto a key that works. See
 
 ### What rotation does and does not fix
 
-`POST /v1/cas/{caId}/rotate` provisions a fresh key as `incoming`, demotes the
-current `active` to `outgoing`, and promotes the new one. All three states
-stay trusted through the overlap, so no session is refused mid-rotation. It
-handles the `user`, `session` and `host` CAs.
+`POST /v1/cas/{caId}/rotate` provisions a fresh key and stores it as
+`incoming`: trusted and exported, but signing nothing. `POST
+/v1/cas/{caId}/promote` then makes it `active` and moves the old key to
+`outgoing`, still trusted, and `POST /v1/cas/{caId}/drain` takes the outgoing
+key out of the trusted set. Each step is a separate call, so a fleet that has
+the incoming key before the promote refuses no session. Rotation handles the
+`user`, `session` and `host` CAs.
 
-It does not distribute trust. Your nodes' `TrustedUserCAKeys` and your users'
-`@cert-authority` lines must contain the incoming key before the outgoing one
-drains, and the platform cannot check that for you.
+It does not distribute trust. Your nodes' `TrustedUserCAKeys` and your
+clients' `@cert-authority` lines must contain the incoming key before you
+promote it, and the platform cannot check that for you.
 
-It also does not remove the compromised key from the trusted set. The
-outgoing key keeps verifying until you drain it, which is the entire point
-during a planned rotation and precisely wrong after a leak. After a
-compromise, drain the outgoing key as soon as your trust distribution has
-landed, and rely on the lock for the interval in between.
+It also does not remove the compromised key from the trusted set: only a drain
+does. A drain normally waits until every certificate the outgoing key signed
+has expired (see
+[Certificate authorities](../admin-guides/certificate-authorities.md#rotation-rotate-distribute-promote-drain)),
+which is the point during a planned rotation and precisely wrong after a leak.
+After a compromise, lock the affected identities, rotate, distribute the
+incoming key, promote it, and drain with `{"force": true}`, which takes the
+leaked key out of the trusted set at once. Rely on the lock for the interval in
+between.
 
 > **Warning:** an empty request body regenerates the *same* backend, key
 > reference, and algorithm the active CA already has - it is not a way to
@@ -501,8 +508,11 @@ CA gates them.
 
 A deleted key is the one that does not come back once its waiting period has
 elapsed, and an account or region you have permanently lost has the same
-effect. Recovery is a rotation onto a key that exists, followed by the trust
-redistribution any rotation needs:
+effect. Recovery is a rotation onto a key that exists, then its promote. A
+lost key signs nothing, so there is nothing to wait for: promote as soon as the
+rotate returns, and distribute the new key as any rotation needs. Each node
+accepts sessions again once its `TrustedUserCAKeys` has the new key. The
+rotate, naming the replacement key:
 
 ```bash
 # CA_ID from GET /v1/cas; the keyReference is the replacement key's ARN.
@@ -526,11 +536,11 @@ curl -s -X POST https://cp.example.com/v1/cas/$CA_ID/rotate \
 > the plan rather than discovering it mid-incident.
 
 If no KMS key is reachable at all and sessions are down, `{"backend": "local"}`
-provisions a fresh key in the database under the KEK and gets the fleet signing
-again on the same overlap-then-drain terms. Adopt KMS again once the account is
-back. Either way the fleet's `TrustedUserCAKeys` has to learn the new public
-half before the outgoing key drains, and the platform cannot check that for
-you.
+provisions a fresh key in the database under the KEK; promote it at once to get
+the fleet signing again. Adopt KMS again once the account is back. Either way
+the fleet's `TrustedUserCAKeys` has to learn the new public half, and the
+platform cannot check that for you. Drain the lost key's outgoing CA
+afterwards.
 
 ## Recording-store loss against customer-key loss
 

@@ -144,11 +144,21 @@ curl -s https://cp.example.com/v1/cas/session/public-key \
   -H "Authorization: Bearer $TOKEN"
 ```
 
-The response carries the active CA's `opensshPublicKey`, ready to paste into a
-node's `TrustedUserCAKeys` file or a client's `@cert-authority` line, alongside
-`publicKeySpkiDer`, `algorithm`, `rotationState` and `fingerprintSha256`. It is
-public verification material: nothing that signs is exposed, and no read of any
-CA ever returns private material.
+The top-level fields describe the active key: `opensshPublicKey`, ready to
+paste into a node's `TrustedUserCAKeys` file or a client's `@cert-authority`
+line, alongside `publicKeySpkiDer`, `algorithm`, `rotationState` and
+`fingerprint` (`SHA256:...`, as `ssh-keygen -l` prints it). `trusted` lists
+every key the kind trusts, `incoming`, `active` and `outgoing`, active first.
+Outside a rotation that is the active key alone; during one, the trust file
+needs every line:
+
+```bash
+curl -s https://cp.example.com/v1/cas/session/public-key \
+  -H "Authorization: Bearer $TOKEN" | jq -r '.trusted[].opensshPublicKey'
+```
+
+This is public verification material: nothing that signs is exposed, and no
+read of any CA ever returns private material.
 
 > **Note:** the export projects the CA's stored public key, present for every
 > backend that signs. Adopting a key service persists the public half it fetched
@@ -169,7 +179,7 @@ Where each key goes: the session CA into every node's `TrustedUserCAKeys`
 
 Moving a `user`, `session`, or `host` CA onto Azure Key Vault is a configuration
 change on the Control Plane plus a rotation onto a key that already exists in
-the vault. The internal mTLS CA cannot be adopted this way: it is absent from
+the vault: rotate, distribute, promote, then drain the old CA. The internal mTLS CA cannot be adopted this way: it is absent from
 `/v1/cas`, and its key stays on `local` for the deployment's lifetime.
 
 Configure the vault this Control Plane signs in:
@@ -194,8 +204,10 @@ for the credential options.
 > Federation**: no secret exists to leak or to rotate.
 
 Create (or choose) an EC P-256 key in the vault - `azure_keyvault` only ever
-signs P-256, whatever the CA's current algorithm is - and rotate the CA onto
-its fully versioned identifier (`ca:rotate`):
+signs P-256, whatever the CA's current algorithm is - and begin a rotation onto
+its fully versioned identifier (`ca:rotate`). The rotate stores the key as the
+kind's incoming CA, which signs only once you promote it
+([Rotation](#rotation-rotate-distribute-promote-drain)):
 
 ```bash
 # CA_ID from GET /v1/cas.
@@ -216,8 +228,8 @@ and `ecdsa-p384`/`ecdsa-p521` are refused for this backend before anything is
 written.
 
 A CA's private key cannot be migrated: a key in Key Vault is *in* Key Vault, so
-adoption is necessarily a rotation onto a new key, with the same
-overlap-then-drain trust distribution any rotation needs (below). The Control
+adoption is necessarily a rotation onto a new key, with the same distribute,
+promote and drain steps any rotation needs (below). The Control
 Plane fetches the key's public half from the vault once, at this call,
 confirms it is an EC P-256 key with the `sign` operation permitted, and
 persists it. That read is bounded twice: `sessionlayer.ca.azure.timeout`
@@ -225,9 +237,9 @@ persists it. That read is bounded twice: `sessionlayer.ca.azure.timeout`
 `sessionlayer.ca.provision-timeout` (default `PT10S`) is an independent
 wall-clock bound on the whole provisioning step. A vault that is merely slow
 rather than unreachable makes the rotate call fail with a named refusal once
-the bound elapses, instead of hanging. Every certificate afterward is signed
-by calling the vault and verified against that pinned public key before it is
-returned; a signature that does not verify, or that the vault returns in the
+the bound elapses, instead of hanging. Once the incoming CA is promoted, every
+certificate is signed by calling the vault and verified against that pinned
+public key before it is returned; a signature that does not verify, or that the vault returns in the
 wrong shape, fails closed rather than reaching a node.
 
 What this path has been exercised against, so you can size the risk of being
@@ -259,7 +271,8 @@ this against your own vault before you depend on it.
 ## Adopt AWS KMS for a CA
 
 Moving a `user`, `session`, or `host` CA onto AWS KMS is a configuration change
-on the Control Plane plus a rotation onto a key that already exists in KMS. The
+on the Control Plane plus a rotation onto a key that already exists in KMS:
+rotate, distribute, promote, then drain the old CA. The
 internal mTLS CA cannot be adopted this way: it is absent from `/v1/cas`, and
 its key stays on `local` for the deployment's lifetime.
 
@@ -348,8 +361,10 @@ malformed while `enabled=true`. See
 [Control Plane configuration](../reference/config-control-plane.md) for the
 full property set.
 
-Rotate the CA onto the key (`ca:rotate`). This is a platform-RBAC call like
-every other step here; no database credential is involved at any point:
+Begin a rotation onto the key (`ca:rotate`). The rotate stores it as the kind's
+incoming CA, which signs only after the promote below. This is a platform-RBAC
+call like every other step here; no database credential is involved at any
+point:
 
 ```bash
 # CA_ID from GET /v1/cas.
@@ -369,17 +384,18 @@ Send `algorithm` explicitly whenever the CA you are adopting is not already
 `ecdsa-p384`/`ecdsa-p521` are refused for this backend before anything is
 written.
 
-Confirm the kind is now active on the key you named:
+Confirm the kind's incoming CA is on the key you named:
 
 ```bash
 curl -s https://cp.example.com/v1/cas \
   -H "Authorization: Bearer $TOKEN" \
-  | jq '.items[] | select(.caKind == "session" and .rotationState == "active")
-        | {backend, keyReference}'
+  | jq '.items[] | select(.caKind == "session" and .rotationState == "incoming")
+        | {id, backend, keyReference}'
 ```
 
 ```json
 {
+  "id": "3f2c9d1e-7b4a-4c8e-9f10-2a3b4c5d6e7f",
   "backend": "aws_kms",
   "keyReference": "arn:aws:kms:eu-west-1:111122223333:key/1a2b3c4d-5e6f-4a8b-9c0d-1e2f3a4b5c6d"
 }
@@ -390,35 +406,35 @@ confirmed it is an `ECC_NIST_P256` `SIGN_VERIFY` key offering `ECDSA_SHA_256`,
 and persisted it. That step is bounded by `sessionlayer.ca.aws.timeout`
 (default `PT10S`) on the KMS client and by `sessionlayer.ca.provision-timeout`
 (default `PT10S`) across the whole provisioning step, so KMS being slow rather
-than unreachable still ends in a refusal rather than a hang. Every certificate
-afterward is signed by calling KMS and verified locally against that pinned
-public key before it leaves the Control Plane: a signature KMS attributes to a
+than unreachable still ends in a refusal rather than a hang. Once the incoming
+CA is promoted, every certificate is signed by calling KMS and verified locally
+against that pinned public key before it leaves the Control Plane: a signature KMS attributes to a
 different key, returns under a different algorithm, or returns in the wrong
 encoding fails closed at the point of signing, rather than becoming a
 certificate no node accepts.
 
-Now redistribute trust. Adoption is a rotation onto a new key, so every node
-has to trust the CA's new public half before the outgoing one drains. Export
-it:
+Now distribute trust, then promote. Adoption is a rotation onto a new key: the
+rotate stored it as `incoming`, which nothing signs with yet, and added it to
+the kind's trusted set. Export every trusted key:
 
 ```bash
 curl -s https://cp.example.com/v1/cas/session/public-key \
-  -H "Authorization: Bearer $TOKEN" | jq -r .opensshPublicKey
+  -H "Authorization: Bearer $TOKEN" | jq -r '.trusted[].opensshPublicKey'
 ```
 
 ```text
-ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBExampleOnlyNotARealKey= sessionlayer-session-ca
+ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBExampleOnlyActiveKey= sessionlayer-session-ca
+ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBExampleOnlyIncomingKey= sessionlayer-session-ca
 ```
 
-Add that line to every node's `TrustedUserCAKeys` file alongside the outgoing
-key rather than replacing it. Both keys verify through the overlap, so no
-session is refused while distribution is in flight, and the certificates the
-Control Plane signs from here on are already the new key's.
-[Rotation](#rotation-overlap-then-drain) below has the sequencing and what the
-platform cannot check for you.
+Write both lines into every node's `TrustedUserCAKeys` file. Once every node
+has the incoming key, promote the incoming CA: from then on the Control Plane
+signs with the KMS key. Drain the old CA once its certificates have expired.
+[Rotation](#rotation-rotate-distribute-promote-drain) below has the steps and
+what the platform cannot check for you.
 
 A failed adoption never touches the active CA. The incoming key is provisioned
-in full before the transaction that promotes it, so every case below leaves the
+in full before the transaction that stores it as incoming, so every case below leaves the
 CA exactly as it was and can be retried once the cause is fixed:
 
 | What is wrong | What you get back |
@@ -437,14 +453,24 @@ log, so read it there before retrying. Anywhere the Control Plane names the key
 back to you, the account id is masked (`arn:aws:kms:eu-west-1:***:key/...`), so
 match on the key id rather than the whole string.
 
-## Rotation: overlap, then drain
+## Rotation: rotate, distribute, promote, drain
 
-Rotation never stops the fleet, because trust is a *set*: during rotation
-both the outgoing and incoming keys verify.
+Trust is a *set*. A rotation adds the new key to it before anything signs with
+that key, and takes the old key out only once every certificate the old key
+signed has expired. A fleet that has the new key before the promote refuses no
+session at any step. Each step is its own call, gated `ca:rotate` and audited
+(`ca.rotate`, `ca.promote`, `ca.drain`).
+
+**1. Rotate.** `POST /v1/cas/{caId}/rotate` provisions a new key, or adopts
+one, and stores it as the kind's `incoming` CA. Nothing signs with an incoming
+key, but it is already in the trusted set, and the public-key export lists it.
+A kind has at most one incoming CA: a second rotate is a `409` until the first
+is promoted or abandoned. The `caId` selects the *kind* to rotate, not a row to
+replace.
 
 ```bash
 # CA_ID from GET /v1/cas.
-curl -s https://cp.example.com/v1/cas/$CA_ID/rotate \
+curl -s -X POST https://cp.example.com/v1/cas/$CA_ID/rotate \
   -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
   -H "Idempotency-Key: rotate-session-ca-2026q3" \
@@ -466,26 +492,88 @@ curl -s https://cp.example.com/v1/cas/$CA_ID/rotate \
 > `{"backend": "local"}` or one of the adoptions above, to bring the kind back
 > onto a key that signs.
 
-The state machine (`ca:rotate` permission): a new key is provisioned as
-`incoming`, the current `active` moves to `outgoing` (both trusted), and the
-new key is promoted to `active`. New certificates are signed by the new key;
-the outgoing key continues to verify existing ones until it expires out.
-Rotation acts on the CA's *kind*, so the `caId` in the path selects which kind
-to rotate rather than which row is replaced.
+**2. Distribute.** Export every trusted key and write all of them into the
+trust files: every node's `TrustedUserCAKeys` for the session CA, every
+ProxyJump client's `@cert-authority` line for the host CA, and whatever
+verifies certificates from the user CA. Keep the active key's line.
 
-> **Warning:** for the session and host CAs, "both trusted" must also be
-> true on your nodes and clients: the `TrustedUserCAKeys` file and
-> `@cert-authority` lines must contain the incoming key *before* the
-> outgoing key drains. Re-export it as above and redistribute before you
-> drain. The platform does not (and cannot) verify that your fleet's trust
-> distribution has completed; sequence your config management accordingly,
-> and don't rush the drain. This gap is a documented accepted risk: the
-> platform trusts you to finish distribution.
+```bash
+curl -s https://cp.example.com/v1/cas/session/public-key \
+  -H "Authorization: Bearer $TOKEN" | jq -r '.trusted[].opensshPublicKey'
+```
 
-For an emergency rotation after suspected CA compromise, pair it with a
-[lock](locks.md): lock first (immediate, un-overridable), rotate second
-(the durable fix). The lock is what protects you while trust distribution
-catches up, which is the slow part.
+**3. Promote.** `POST /v1/cas/{caId}/promote` on the incoming CA makes it the
+kind's `active` CA and moves the previous active CA to `outgoing`. From then on
+every certificate of the kind is signed by the new key. The outgoing key stays
+trusted, and listed by the export, until it is drained.
+
+```bash
+# INCOMING_CA_ID: the rotate's response, or GET /v1/cas.
+curl -s -X POST https://cp.example.com/v1/cas/$INCOMING_CA_ID/promote \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Idempotency-Key: promote-session-ca-2026q3"
+```
+
+> **Warning:** the Control Plane cannot see your trust files. Promote only once
+> every node's `TrustedUserCAKeys` holds the incoming session CA key, or every
+> ProxyJump client's `@cert-authority` lines hold the incoming host CA key: a
+> certificate signed by a key a node or client does not trust is refused there.
+> Keep the old key's line until the drain, which for the host CA comes at least
+> `sessionlayer.mtls.host-cert-ttl` after the promote. The Agent does not
+> manage `TrustedUserCAKeys`, so how long to wait before promoting is your own
+> distribution time. The incoming CA's `trustedSince` says when its key entered
+> the trusted set, the Dashboard's trusted-set panel shows how long ago that
+> was, and the promote's audit record states it as `incomingTrustedForSeconds`.
+> This gap is a documented accepted risk: the platform trusts you to finish
+> distribution.
+
+**4. Drain.** `POST /v1/cas/{caId}/drain` on the outgoing CA moves it to
+`expired`. Its key leaves the trusted set and the export, and certificates it
+signed stop being accepted. Remove its line from your trust files afterwards.
+A drain waits until every certificate the outgoing key signed has expired,
+counted from the promote:
+
+| Kind | A drain is allowed after the promote by |
+|---|---|
+| `session` | 5 minutes, the inner-leg certificate lifetime, plus `sessionlayer.ca.sign-timeout` (8 seconds by default) |
+| `host` | `sessionlayer.mtls.host-cert-ttl` (1 hour by default), because Gateways present host certificates the old key signed until they expire, plus `sessionlayer.ca.sign-timeout` |
+| `user` | no wait: its certificates are issued outside the Control Plane, which cannot know their lifetimes |
+
+The sign-timeout is there because a signature already in flight at the promote
+can finish that much later, under the old key. An earlier drain is a `409`
+whose `drainableAt` member says when the drain becomes allowed (the same time
+is in `detail`). `{"force": true}` drains at once: that is the path for a key
+believed compromised, and sessions whose certificates the drained key signed
+are refused from then on.
+
+```bash
+# OUTGOING_CA_ID from GET /v1/cas.
+curl -s -X POST https://cp.example.com/v1/cas/$OUTGOING_CA_ID/drain \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -H "Idempotency-Key: drain-session-ca-2026q3" \
+  -d '{}'
+```
+
+To abandon a rotation before the promote, delete the incoming CA
+(`DELETE /v1/cas/{caId}`). That delete needs `ca:rotate`, the permission that
+began the rotation, rather than `ca:manage`. The key leaves the trusted set and
+the export: remove its line from any trust file you already added it to.
+
+While a CA is `incoming`, `active` or `outgoing`, its key is in the trusted
+set, and the CA is fixed: an edit (`PUT /v1/cas/{caId}`) is a `409`, because
+the key changes only by rotation. A delete is a `409` too, apart from the
+abandon above: the active CA because a kind always keeps a signer, and the
+outgoing CA because its key still verifies the certificates it signed, so it
+leaves the trusted set only by a drain. Only an `expired` CA can be edited or
+deleted.
+
+For an emergency rotation after a suspected CA compromise, pair it with a
+[lock](locks.md). Lock the affected identities first (immediate,
+un-overridable), then rotate, distribute, promote, and drain with
+`{"force": true}`, which takes the compromised key out of the trusted set at
+once. The lock is what protects you while trust distribution catches up, which
+is the slow part.
 
 ## Signing availability is an SLO
 

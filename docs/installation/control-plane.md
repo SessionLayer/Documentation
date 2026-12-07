@@ -479,7 +479,7 @@ your config management:
 ```bash
 curl -s https://cp.example.com/v1/cas/session/public-key \
   -H "Authorization: Bearer $TOKEN" \
-  | jq -r .opensshPublicKey > sessionlayer_session_ca.pub
+  | jq -r '.trusted[].opensshPublicKey' > sessionlayer_session_ca.pub
 ```
 
 This is public verification material and safe to distribute widely. The same
@@ -487,7 +487,7 @@ endpoint serves the `host` CA, which clients need for the ProxyJump
 `@cert-authority` line. [Nodes](../admin-guides/nodes.md) covers installing it
 into `TrustedUserCAKeys`, and
 [Certificate authorities](../admin-guides/certificate-authorities.md) covers
-redistributing it before a rotation drains.
+redistributing it during a rotation, before the incoming key is promoted.
 
 ## The two network surfaces
 
