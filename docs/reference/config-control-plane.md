@@ -290,23 +290,27 @@ starting with `sa:`).
 
 ### WORM object store (`sessionlayer.recording.worm.*`)
 
-Defaults are development placeholders; production overrides these to the real object store and
-injects credentials from the environment. The development SeaweedFS serves its S3 API on `8333`,
-not the default endpoint's `9000`, so the quickstart sets the endpoint explicitly.
+The endpoint and the credential have no default. Outside development, the Control Plane refuses to
+start when `endpoint` is unset, or when `access-key` or `secret-key` is the development store's
+published secret or a deploy example's `REPLACE-ME` placeholder, and the failure names the variables
+to set. With `sessionlayer.ca.local.allow-dev-kek=true`, and only then, an unset endpoint and
+credential fall back to the development SeaweedFS (`http://localhost:8333`) and its credential, at
+the lowest precedence, so anything you set still wins.
 
-> **Warning:** the default `access-key`/`secret-key` are dev-only placeholders. In production
-> leave `sessionlayer.recording.worm.access-key` blank to use the AWS default credential chain (IAM
-> role), and point `sessionlayer.recording.worm.endpoint` at an object-lock-enabled bucket.
+For AWS S3, set the endpoint to `https://s3.<region>.amazonaws.com` with `path-style-access=false`.
+Either set both `access-key` and `secret-key`, injected from the environment, or leave both unset to
+use the AWS default credential chain (an IAM role).
 
 | Key | Type | Default | Class | Effect |
 |---|---|---|---|---|
-| `sessionlayer.recording.worm.endpoint` | string (URL) | `http://localhost:9000` | FROZEN | S3 endpoint override, for any S3-compatible store that is not AWS S3. |
+| `sessionlayer.recording.worm.endpoint` | string (URL) | none | FROZEN | The S3 endpoint of the object-lock-enabled store. Required: unset, the Control Plane refuses to start outside development. |
 | `sessionlayer.recording.worm.region` | string | `us-east-1` | FROZEN | AWS region (the SDK requires one even when the store ignores it). |
 | `sessionlayer.recording.worm.bucket` | string | `sessionlayer-recordings` | FROZEN | The WORM bucket encrypted recordings are written to (object lock on). |
-| `sessionlayer.recording.worm.access-key` | string | `sessionlayer` (dev) | FROZEN | Static access key. Blank ⇒ the AWS default credential provider chain. |
-| `sessionlayer.recording.worm.secret-key` | string | dev placeholder | FROZEN | Static secret key (dev only). |
-| `sessionlayer.recording.worm.path-style-access` | boolean | `true` | FROZEN | Path-style addressing (used by the development SeaweedFS; harmless for S3). |
+| `sessionlayer.recording.worm.access-key` | string | none | FROZEN | Static access key. Unset or blank ⇒ the AWS default credential provider chain. The development secret or a `REPLACE-ME` placeholder is refused at startup. |
+| `sessionlayer.recording.worm.secret-key` | string | none | FROZEN | Static secret key, set together with `access-key`. The development secret or a `REPLACE-ME` placeholder is refused at startup. |
+| `sessionlayer.recording.worm.path-style-access` | boolean | `true` | FROZEN | Path-style addressing, used by the development SeaweedFS. Set `false` for AWS S3. |
 | `sessionlayer.recording.worm.credential-ttl` | duration | `PT120S` | FROZEN | TTL of the presigned single-object upload credential: it need only cover the PUT, never the session. |
+| `sessionlayer.recording.worm.tls.ca-file` | string (path) | none | FROZEN | A PEM bundle of the CA certificates that may issue the store's TLS certificate, for a store behind a private CA. Set, the Control Plane's S3 client trusts these certificates alone; nothing else in the process changes, so OIDC and the cloud key services keep the JVM's default trust. Unset uses the JVM's default trust store. The Control Plane refuses to start when it is set with an `http` endpoint, or when the file cannot be read or holds no certificate. |
 
 ## REST security (`sessionlayer.rest-security.*`)
 

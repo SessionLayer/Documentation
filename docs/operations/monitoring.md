@@ -37,7 +37,7 @@ Both product repositories ship ready-to-use observability assets:
 
 | Asset | Where (repo path) | What it does |
 |---|---|---|
-| CP SLO alert rules | `ControlPlane/deploy/observability/prometheus-slo-rules.yaml` | pages on both SLO breaches (`SessionEstablishmentP95SloBreach`, `CaSignerAvailabilitySloBreach`), cert-sign latency (`CertSignP95SloBreach`), CA-signer fail-closed spikes (`CaSignerFailClosedSpike`), Authorize error rate over 10% (`SessionEstablishmentErrorSpike`), no traffic (`NoAuthorizeTraffic`), and every security alert, a break-glass authentication or an Agent clone detection (`SecurityAlertRaised`) |
+| CP SLO alert rules | `ControlPlane/deploy/observability/prometheus-slo-rules.yaml` | pages on both SLO breaches (`SessionEstablishmentP95SloBreach`, `CaSignerAvailabilitySloBreach`), cert-sign latency (`CertSignP95SloBreach`), CA-signer fail-closed spikes (`CaSignerFailClosedSpike`), Authorize error rate over 10% (`SessionEstablishmentErrorSpike`), no traffic (`NoAuthorizeTraffic`), and every security alert, a break-glass authentication or an Agent clone detection (`SecurityAlertRaised`); warns when a replica's clock is more than a second behind the audit chain (`AuditClockSkew`, [below](#audit-clock-skew)) |
 | Grafana dashboard | `ControlPlane/deploy/observability/grafana-slo-dashboard.json` | RED for establishment and CA signer, Gateway session rate/error-ratio and host-verify failures, and the R2DBC pool saturation panel |
 | Span-metrics collector config | `Gateway/deploy/observability/otel-collector-spanmetrics.yaml` | turns Gateway/Agent spans into `calls_total` and `duration_milliseconds_bucket` Prometheus series |
 | Gateway RED alert rules | `Gateway/deploy/observability/prometheus-gateway-red-rules.yaml` | session error ratio (`GatewaySessionErrorRatioHigh`), host-verify failure spike (`GatewayHostVerifyFailureSpike`), node-connect p95 (`GatewayNodeConnectP95High`), dial-back errors (`AgentDialBackErrorSpike`), and no traffic (`GatewayNoSessionTraffic`) |
@@ -117,6 +117,30 @@ counter today, so alert on them from your log pipeline, not a metric
 span-derived RED layer above covers session establishment and
 `gateway.node.connect`; it is specifically the peer-relay and presence plane
 that stops at the log line.
+
+## Audit clock skew
+
+Clock synchronisation (NTP) on every Control Plane replica is a deployment
+requirement ([Requirements](../installation/requirements.md#clocks)). The
+audit stream depends on it: the Control Plane stamps every audit event no
+earlier than the newest event already in the chain, so `occurred_at` never
+runs backwards along the
+[hash chain](../admin-guides/audit.md#tamper-evidence). A replica whose clock
+is behind therefore writes its events with the newest event's time instead of
+its own, and they are off by the skew.
+
+Each such event is counted in `sessionlayer_audit_append_clock_behind_total`,
+labelled `over_threshold="true"` when the clock was more than one second
+behind and `"false"` otherwise. Both series start at zero. The shipped
+`AuditClockSkew` rule (group `sessionlayer-cp-audit` in
+`ControlPlane/deploy/observability/prometheus-slo-rules.yaml`, severity
+`warning`) fires when the `over_threshold="true"` series increased in the last
+15 minutes. The replica also logs a warning naming the skew, at most once a
+minute.
+
+Check NTP on every replica, not only the one that counted. One replica whose
+clock runs ahead moves the newest event's time forward, and every other
+replica then counts as behind it.
 
 ## The Agent
 

@@ -578,14 +578,14 @@ Machine-consumer definitions. Requires `user:manage`. Issued runtime credentials
 | Operation | What it does | Notes |
 |---|---|---|
 | `GET /v1/service-accounts` | List service accounts | Cursor-paginated |
-| `POST /v1/service-accounts` | Create a definition | Bad `keyReference` is a `422` |
+| `POST /v1/service-accounts` | Create a definition | |
 | `GET /v1/service-accounts/{serviceAccountId}` | Get one definition | |
 | `PUT /v1/service-accounts/{serviceAccountId}` | Update mutable fields | `name` immutable; `version` required |
 | `DELETE /v1/service-accounts/{serviceAccountId}` | Delete a definition | Issued credentials revoked separately |
 
-A definition sets the `authMethod` (`private_key_jwt`, or discouraged `client_secret`) and a
-`keyReference`. Every account's tokens live `sessionlayer.machine.token-ttl`; there is no
-per-account token TTL.
+A definition sets a `name`, an optional `description`, and the `authMethod` (`private_key_jwt`, or
+discouraged `client_secret`). Every account's tokens live `sessionlayer.machine.token-ttl`; there is
+no per-account token TTL.
 
 ## Node policies
 

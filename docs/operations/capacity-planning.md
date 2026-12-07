@@ -261,8 +261,9 @@ its own approval and activation events, each per-channel re-authorization
 adds another `authz.decision`, each upload retry adds another
 `recording.upload`, and file transfers and tunnels add one event per
 operation or tunnel at finalize. Reading the audit stream is
-itself audited (`audit.search`, `audit.get`), so a busy Dashboard or SIEM
-export adds events too. The full catalog is in
+itself audited (`audit.search`, `audit.get`, and `audit.verify` for each page
+of a chain verification), so a busy Dashboard or SIEM export adds events too.
+The full catalog is in
 [Audit events](../reference/audit-events.md).
 
 Measure your real rate per partition:
@@ -296,6 +297,37 @@ first prune takes time.
 > retention window you configured, or audit partitions accumulate forever.
 > That is the intended trade: a compromised application credential cannot
 > erase audit history. See [Audit](../admin-guides/audit.md).
+
+Run the prune as the database owner. `$CP_DSN` is an owner-role connection
+string, as in [Disaster recovery](disaster-recovery.md#prerequisites). This
+cutoff is the latest the configured window allows:
+
+```bash
+psql "$CP_DSN" -c "SELECT runtime.audit_prune_before(
+    now() - make_interval(days => (SELECT audit_retention_days FROM config.operator_settings)))"
+```
+
+It returns the names of the partitions it dropped, and an empty array when
+none was old enough. The rules it applies:
+
+- The retention window is a floor. A cutoff later than now minus
+  `audit_retention_days` is refused, so a prune never reaches events the
+  configured window keeps. Only the database owner can shorten the window
+  ([Data model](../reference/data-model.md#invariants-triggers-and-constraints)).
+- It refuses while the `DEFAULT` partition holds events older than the cutoff:
+  such an event would outlive its month and cut the chain mid-run. Move them
+  into their monthly partition first.
+- It drops only monthly partitions that lie entirely before the cutoff, never
+  single rows.
+- Each run that drops at least one partition appends one `audit.prune` event
+  to the hash chain. Its actor is `db:<role>`, the database role that ran it,
+  and its detail records the `cutoff`, the `retention_days` applied, the
+  partitions `dropped`, and the oldest row left (`boundary_seq`,
+  `boundary_prev_hash`, `boundary_record_hash`). A chain verification from the
+  oldest row checks that row against this boundary. The database writes the
+  event itself, so it does not reach your SIEM through the forwarder: record
+  the boundary off the platform after each prune
+  ([Audit](../admin-guides/audit.md#keep-checkpoints-off-the-platform)).
 
 ## Next
 
