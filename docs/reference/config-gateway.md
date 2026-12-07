@@ -164,9 +164,14 @@ session rather than running it unrecorded.
 |---|---|---|---|---|
 | `ssh.recorder.strict` | boolean | `true` | FROZEN | A recording setup/continuation failure refuses the session (fail closed). |
 | `ssh.recorder.spool_dir` | path | unset | FROZEN | Directory for the ciphertext spool. Plaintext is never written to disk, only sealed frames. The daemon defaults it into a `data_dir` subpath so the spool sits inside the Landlock write set. |
-| `ssh.recorder.spool_memory_threshold_bytes` | int (bytes) | `8388608` | FROZEN | Ciphertext held in memory before spilling to the spool (bounds RAM per session). |
-| `ssh.recorder.max_object_bytes` | int (bytes) | `4294967296` | FROZEN | Hard cap on one recording's ciphertext object; exceeding it fails closed. |
-| `ssh.recorder.frame_plaintext_bytes` | int (bytes) | `16384` | FROZEN | Plaintext buffered before a frame is sealed and flushed. |
+| `ssh.recorder.spool_memory_threshold_bytes` | int (bytes) | `65536` | FROZEN | A recording moves from memory to its spool file once it holds this much ciphertext, or at its first timer flush, whichever comes first. |
+| `ssh.recorder.flush_interval_ms` | int (ms) | `1000` | FROZEN | While a session produces output, buffered output is sealed into a frame at least this often, so a Gateway crash loses at most one interval of a recording. `0` seals only full frames. |
+| `ssh.recorder.max_object_bytes` | int (bytes) | `4294967296` | FROZEN | The budget of one recording's object, within 231 bytes and 2^38. A recording that reaches it is truncated: it stops capturing and ends with a `TRUNCATED` final frame. |
+| `ssh.recorder.frame_plaintext_bytes` | int (bytes) | `16384` | FROZEN | The largest plaintext one sealed frame carries, within 4096 and 1048576. |
+| `ssh.recorder.spool_capacity_bytes` | int (bytes) | `17179869184` | FROZEN | The bytes all spooled recordings together may occupy (16 GiB). At least twice `spool_guaranteed_bytes`. |
+| `ssh.recorder.spool_identity_cap_bytes` | int (bytes) | `4294967296` | FROZEN | The bytes the live recordings of one identity may occupy (4 GiB). At least `spool_guaranteed_bytes`, at most half of `spool_capacity_bytes`. |
+| `ssh.recorder.spool_guaranteed_bytes` | int (bytes) | `1048576` | FROZEN | The share every recording reserves when its session is admitted (1 MiB). At least 231 bytes. |
+| `ssh.recorder.spool_quarantine_bytes` | int (bytes) | unset | FROZEN | Bound on the spool files a crashed process left, which a restarted Gateway keeps in `<spool_dir>/quarantine/` and never clears itself. While they hold more, no recorded session is admitted. Unset, it is `spool_capacity_bytes`, and it may not be set lower. See [Session recording](../admin-guides/session-recording.md#when-a-recording-is-lost). |
 | `ssh.recorder.upload_timeout_secs` | int (s) | `30` | FROZEN | Bound on the end-of-session PUT to the presigned WORM URL. |
 | `ssh.recorder.upload_max_attempts` | int | `4` | FROZEN | Max attempts (including the first) for the upload; transient store faults retry with backoff. |
 | `ssh.recorder.require_https` | boolean | `true` | FROZEN | Require an https WORM store URL. Set `false` only for a plain-http development object store. |

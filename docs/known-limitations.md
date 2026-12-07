@@ -112,12 +112,15 @@ See [Nodes](admin-guides/nodes.md).
 
 ### A Gateway crash loses the recordings of sessions in flight
 
-A recording is uploaded when its session ends. Until then it lives on the Gateway: in memory while
-it is under 8 MiB, then in a spool file that a restarted Gateway does not recover.
+A recording is uploaded when its session ends. Until then it lives on the Gateway, in a spool file
+of sealed frames from its first second on. After a crash, the restarted Gateway moves the spool
+files it finds into `<spool_dir>/quarantine/` and uploads none of them.
 
-Impact: a Gateway crash loses what its open sessions did. The sessions end with the Gateway, so
-nothing runs unrecorded; the Control Plane marks the lost recordings `failed` and writes a
-`recording.reap` audit event for each.
+Impact: a Gateway crash keeps what its open sessions did out of the WORM store. The sessions end with
+the Gateway, so nothing runs unrecorded; the Control Plane marks the recordings `failed` and writes a
+`recording.reap` audit event for each. A quarantined file holds the recording up to its last timer
+flush, at most one second before the crash, sealed under the customer recording key, but the offline
+decrypt tool reports it INCOMPLETE (exit status `4`) and does not release its content.
 
 Workaround: stop Gateways with `SIGTERM`, which drains sessions and finalizes their recordings. The
 Gateway's structured log and the node's `sshd` log still show what happened. See
