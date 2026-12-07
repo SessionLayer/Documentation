@@ -179,7 +179,7 @@ Where each key goes: the session CA into every node's `TrustedUserCAKeys`
 
 Moving a `user`, `session`, or `host` CA onto Azure Key Vault is a configuration
 change on the Control Plane plus a rotation onto a key that already exists in
-the vault. The internal mTLS CA cannot be adopted this way: it is absent from
+the vault: rotate, distribute, promote, then drain the old CA. The internal mTLS CA cannot be adopted this way: it is absent from
 `/v1/cas`, and its key stays on `local` for the deployment's lifetime.
 
 Configure the vault this Control Plane signs in:
@@ -204,8 +204,10 @@ for the credential options.
 > Federation**: no secret exists to leak or to rotate.
 
 Create (or choose) an EC P-256 key in the vault - `azure_keyvault` only ever
-signs P-256, whatever the CA's current algorithm is - and rotate the CA onto
-its fully versioned identifier (`ca:rotate`):
+signs P-256, whatever the CA's current algorithm is - and begin a rotation onto
+its fully versioned identifier (`ca:rotate`). The rotate stores the key as the
+kind's incoming CA, which signs only once you promote it
+([Rotation](#rotation-rotate-distribute-promote-drain)):
 
 ```bash
 # CA_ID from GET /v1/cas.
@@ -269,7 +271,8 @@ this against your own vault before you depend on it.
 ## Adopt AWS KMS for a CA
 
 Moving a `user`, `session`, or `host` CA onto AWS KMS is a configuration change
-on the Control Plane plus a rotation onto a key that already exists in KMS. The
+on the Control Plane plus a rotation onto a key that already exists in KMS:
+rotate, distribute, promote, then drain the old CA. The
 internal mTLS CA cannot be adopted this way: it is absent from `/v1/cas`, and
 its key stays on `local` for the deployment's lifetime.
 
@@ -358,8 +361,10 @@ malformed while `enabled=true`. See
 [Control Plane configuration](../reference/config-control-plane.md) for the
 full property set.
 
-Rotate the CA onto the key (`ca:rotate`). This is a platform-RBAC call like
-every other step here; no database credential is involved at any point:
+Begin a rotation onto the key (`ca:rotate`). The rotate stores it as the kind's
+incoming CA, which signs only after the promote below. This is a platform-RBAC
+call like every other step here; no database credential is involved at any
+point:
 
 ```bash
 # CA_ID from GET /v1/cas.
