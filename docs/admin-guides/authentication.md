@@ -128,8 +128,9 @@ After a successful device-flow or OTP login, the Control Plane pins the public
 key the client proved it holds in that connection: `{fingerprint, identity,
 source CIDR, allowed logins, expiry}`. Such a pin has `origin: auto`. Its source
 is the login's address (a /32, or a /64 for IPv6), its allowed logins are those
-the login's authorization allowed, and it expires no later than that
-authorization's grant. Reconnecting within the TTL from a matching source
+the login's authorization allowed, and it expires at the earlier of that
+authorization's grant expiry and `sessionlayer.pins.auto-pin-max-ttl` (1 hour by
+default). Reconnecting within the TTL from a matching source
 authenticates silently as method 2: no browser, no prompt. A later login with
 the same key reissues the pin while it is unrevoked. A revoked pin is never
 reinstated: a later login creates a new pin with a new `id`. This is what makes `ssh` feel
@@ -141,10 +142,26 @@ Pins are an authentication shortcut only:
 
 - TTL is capped at the authorization TTL: a pin can never outlive the access
   that justified it.
-- The source-CIDR binding is a deny-only reducer; connecting from elsewhere
-  falls back to the interactive ladder rather than hard-failing.
+- The source-CIDR binding is a deny-only reducer. The same key used from
+  another address is not silent: that connection falls back to the
+  interactive ladder, OTP or device flow, rather than hard-failing.
 - Every reconnect re-runs full authorization; pins live only in the Gateway's
   outer-leg verifier and are never trusted by any node.
+- A key that has ever been pinned to a different identity, whether that pin is
+  live, revoked or expired, is never pinned automatically. The login still
+  succeeds, but the key stays unpinned, and the refusal is audited as a denied
+  `pin.create` with `reason=fingerprint_was_pinned_to_other_identity` (or
+  `fingerprint_pinned_to_other_identity` while the other pin is live). Only
+  an admin can pin such a key, through `POST /v1/pins`.
+
+> **Warning:** do not forward your SSH agent (`ssh -A`, or `ForwardAgent yes`)
+> into a host you do not trust. While your agent is forwarded, that host can
+> sign with your keys: it can prove your key on a connection of its own, and use
+> it wherever the key is accepted, as you. The cross-identity rule above stops
+> it from pinning your key to someone else's identity, and your pin is silent
+> only from the address it is bound to, but neither stops a host that holds
+> your agent from acting as you. Forward your agent only to
+> hosts you would trust with the key itself.
 
 Admins can list, create and revoke pins. A pin created through
 `POST /v1/pins` has `origin: admin`, and creating one for a key the identity

@@ -123,6 +123,12 @@ Every rate limit keyed by client address counts an IPv4 client per address and a
 | `sessionlayer.authz.max-grant-ttl` | duration | `PT1H` | FROZEN | Cluster ceiling on a grant's expiry, and it **always applies**. It is one term of a longer `min` - see [Session limits](../admin-guides/session-limits.md) for the whole formula; restating part of it here is how the eight-hour default came to be documented as achievable when this ceiling silently caps it at one. |
 | `sessionlayer.authz.context-signer-cert-ttl` | duration | `PT24H` | FROZEN | Validity of the decision-context signer leaf, re-minted from the internal mTLS CA at startup. Gateways pin the CA, not the leaf. |
 
+## Automatic pinning (`sessionlayer.pins.*`)
+
+| Key | Type | Default | Class | Effect |
+|---|---|---|---|---|
+| `sessionlayer.pins.auto-pin-max-ttl` | duration | `PT1H` | FROZEN | The longest an automatic pin, made after an OTP or device-flow login, lives: each expires at the earlier of its decision's grant expiry and this cap. Must be positive and at most `sessionlayer.authz.max-grant-ttl`, or the Control Plane refuses to start. See [Authentication](../admin-guides/authentication.md#pinning-why-the-second-login-is-silent). |
+
 ## IdP group membership (`sessionlayer.groups.*`)
 
 How data-plane rules, locks and session-limit policies read an identity's IdP
