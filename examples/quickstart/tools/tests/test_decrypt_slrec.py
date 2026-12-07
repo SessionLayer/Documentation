@@ -29,6 +29,7 @@ import base64
 import concurrent.futures
 import hashlib
 import importlib.util
+import io
 import json
 import os
 import pty
@@ -507,6 +508,37 @@ def check_tool(checks: Checks, tool_path: str, tool, manifest_path: str) -> None
     with open(path, "wb") as f:
         f.write(base)
     checks.result("an object that changes while it is read is refused", problems)
+
+    # The command line reads the object once. A file swapped at the path after the tool
+    # has checked it (the window the writing pass used to read in) cannot reach the
+    # output: what is written is the payload that was checked.
+    forged = base64.b64decode(vectors["forged-unanchored"]["object_b64"])
+    real_read = tool.read_recording
+
+    def read_then_swap(source, *rest, **kw):
+        verdict = real_read(source, *rest, **kw)
+        with open(path, "wb") as f:
+            f.write(forged)
+        return verdict
+
+    out, saved = io.BytesIO(), (sys.stdout, sys.stderr)
+    wrapper = io.TextIOWrapper(out)
+    tool.read_recording = read_then_swap
+    sys.stdout, sys.stderr = wrapper, io.StringIO()
+    try:
+        status = tool.main(["--key", key_path, "--record", rec_path, path])
+        wrapper.flush()
+        written = out.getvalue()
+    finally:
+        tool.read_recording = real_read
+        sys.stdout, sys.stderr = saved
+        with open(path, "wb") as f:
+            f.write(base)
+    problems = []
+    want = vectors["complete-basic"]["expected"]["payload_sha256_hex"]
+    if status != 0 or hashlib.sha256(written).hexdigest() != want:
+        problems.append(f"exit {status}, {len(written)} bytes written, not the payload that was checked")
+    checks.result("an object swapped after it is checked cannot reach the output", problems)
 
     # Usage errors exit 64 and write nothing.
     bad_record = os.path.join(work, "dup.json")

@@ -19,6 +19,10 @@ decrypted and verified, in order, up to the last complete record (Section 10.5).
 It is labelled INCOMPLETE and, unless the record anchors it, NOT AUTHENTICATED,
 and it exits 9, never 0.
 
+The object is read from its path once, into a private temporary copy in TMPDIR
+(ciphertext only), and every check runs on that copy before anything is written,
+so TMPDIR needs room for one copy of the object.
+
 Exit status (Section 10.6, first matching row wins):
 
    5  the object does not match the Control Plane record (MISMATCH)
@@ -38,12 +42,14 @@ Exit status (Section 10.6, first matching row wins):
 from __future__ import annotations
 
 import argparse
+import contextlib
 import hashlib
 import hmac
 import json
 import os
 import re
 import sys
+import tempfile
 from dataclasses import dataclass
 
 from cryptography.exceptions import InvalidTag, UnsupportedAlgorithm
@@ -371,7 +377,7 @@ def _is_int(value) -> bool:
     return isinstance(value, int) and not isinstance(value, bool)
 
 
-def check_anchor(path: str, record: dict | None):
+def check_anchor(path, record: dict | None):
     """Step 0, over the exact bytes, before anything is decrypted. Returns
     (authenticity, mismatch_field, (sha256, length) of the bytes or None)."""
     if record is None:
@@ -454,12 +460,13 @@ class ObjectChanged(Exception):
     pass
 
 
-def read_recording(path: str, keyring: dict, record: dict | None = None) -> Verdict:
-    """Section 10.3 over the object at `path`: both verdicts, no plaintext released."""
+def read_recording(path, keyring: dict, record: dict | None = None) -> Verdict:
+    """Section 10.3 over the object (a Snapshot, or a path): both verdicts, no plaintext
+    released."""
     v = Verdict()
     v.authenticity, v.mismatch_field, anchored_bytes = check_anchor(path, record)
     with _open_object(path) as f:
-        v.file_size = os.fstat(f.fileno()).st_size
+        v.file_size = path.size if isinstance(path, Snapshot) else os.fstat(f.fileno()).st_size
         src = _Counted(f, MAX_OBJECT_LEN)
         try:
             _scan(src, keyring, v, keep_first_record=v.authenticity == "anchored")
@@ -484,7 +491,7 @@ def read_recording(path: str, keyring: dict, record: dict | None = None) -> Verd
     return v
 
 
-def write_payload(path: str, keyring: dict, v: Verdict, emit) -> None:
+def write_payload(path, keyring: dict, v: Verdict, emit) -> None:
     """Decrypts the object again, passing the payload to `emit`, and fails if the bytes
     are not the ones `read_recording` verified."""
     again = Verdict()
@@ -746,11 +753,57 @@ def _read_file(path: str, what: str) -> bytes:
         raise UsageError(f"cannot read the {what} {path}: {e.strerror}") from None
 
 
-def _open_object(path: str):
+class Snapshot:
+    """The object, read from its path once, into a private temporary file with no name
+    (ciphertext only, in TMPDIR). Every pass reads this copy: the bytes checked are the
+    bytes written, so a file replaced or rewritten at the path while the tool runs cannot
+    reach the output, and every check is done before the first byte is written."""
+
+    def __init__(self, path: str):
+        self.path = path
+        try:
+            self.file = tempfile.TemporaryFile(prefix="decrypt_slrec-")
+        except OSError as e:
+            raise UsageError(f"cannot make a private copy of the object in TMPDIR: {e.strerror}") from None
+        try:
+            src = open(path, "rb")
+        except OSError as e:
+            self.file.close()
+            raise UsageError(f"cannot read the object {path}: {e.strerror}") from None
+        # One byte past the reader's limit is enough for every pass to see it exceeded.
+        remaining = MAX_OBJECT_LEN + 1
+        with src:
+            self.size = os.fstat(src.fileno()).st_size
+            while remaining:
+                try:
+                    chunk = src.read(min(1 << 20, remaining))
+                except OSError as e:
+                    self.file.close()
+                    raise UsageError(f"cannot read the object {path}: {e.strerror}") from None
+                if not chunk:
+                    break
+                try:
+                    self.file.write(chunk)
+                except OSError as e:
+                    self.file.close()
+                    raise UsageError(f"cannot copy the object into TMPDIR: {e.strerror}") from None
+                remaining -= len(chunk)
+        self.file.flush()
+
+    def close(self) -> None:
+        self.file.close()
+
+
+def _open_object(source):
+    """A reader over the object from its start: the Snapshot's copy, or a path (as the
+    tests use it)."""
+    if isinstance(source, Snapshot):
+        source.file.seek(0)
+        return contextlib.nullcontext(source.file)
     try:
-        return open(path, "rb")
+        return open(source, "rb")
     except OSError as e:
-        raise UsageError(f"cannot read the object {path}: {e.strerror}") from None
+        raise UsageError(f"cannot read the object {source}: {e.strerror}") from None
 
 
 def load_record(path: str) -> dict:
@@ -817,19 +870,21 @@ def main(argv=None) -> int:
     parser.add_argument("--report", metavar="FILE", help="also write the verdicts to FILE as JSON")
     args = parser.parse_args(argv)
 
+    snapshot = None
     try:
         keyring = {}
         for key_path in args.key or [DEFAULT_KEY]:
             key = load_key(key_path)
             keyring[kid_of(key.public_key())] = key
         record = load_record(args.record) if args.record else None
-        v = read_recording(args.object, keyring, record)
+        snapshot = Snapshot(args.object)
+        v = read_recording(snapshot, keyring, record)
         forensic = args.forensic and v.forensic_prefix
         report(v, args.object, args.record, args.allow_unanchored, forensic)
         if v.presentable or forensic:
             if args.text:
                 renderer = TextRenderer(sys.stdout)
-                write_payload(args.object, keyring, v, renderer.feed)
+                write_payload(snapshot, keyring, v, renderer.feed)
                 renderer.close()
             elif sys.stdout.isatty():
                 print(
@@ -838,7 +893,7 @@ def main(argv=None) -> int:
                 )
             elif forensic:
                 whole = WholeRecords(sys.stdout.buffer.write)
-                write_payload(args.object, keyring, v, whole.feed)
+                write_payload(snapshot, keyring, v, whole.feed)
                 sys.stdout.buffer.flush()
                 print(
                     f"forensic:     wrote {whole.written} of the {v.pt_len} verified payload bytes; the "
@@ -846,7 +901,7 @@ def main(argv=None) -> int:
                     file=sys.stderr,
                 )
             else:
-                write_payload(args.object, keyring, v, sys.stdout.buffer.write)
+                write_payload(snapshot, keyring, v, sys.stdout.buffer.write)
                 sys.stdout.buffer.flush()
         if args.report:
             try:
@@ -864,6 +919,9 @@ def main(argv=None) -> int:
             file=sys.stderr,
         )
         return EXIT_USAGE
+    finally:
+        if snapshot is not None:
+            snapshot.close()
     return exit_status(v, args.allow_unanchored, forensic)
 
 
