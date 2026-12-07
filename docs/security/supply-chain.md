@@ -504,6 +504,31 @@ vulnerability-management tooling; the platform's own dependency posture is
 pinned toolchains, committed lockfiles, an exact-match license allow-list,
 and a hard ban on the OpenSSL C stack in the Rust components.
 
+## Test and build images
+
+Every third-party image a build, a test or a compose file pulls is pinned by
+the digest of its tag's multi-platform index, with the tag kept beside it for
+the reader and for Dependabot (`debian:13-slim@sha256:...`). A moved,
+re-pushed or deleted tag cannot change what CI tests or what the quickstart
+runs. In every repository, `scripts/check-image-pins.sh` runs in the `gate`
+job and fails on a new reference without a digest: Dockerfile `FROM` lines
+and their image `ARG` defaults, `# syntax=` lines, `image:` and `container:`
+in YAML, `uses: docker://` steps, and Testcontainers images in test code.
+Images built in the same checkout are exempt, and so are SessionLayer's own
+released images, which manifests name by release tag.
+
+Dependabot moves the tag and digest of the base images in the Dockerfiles and
+compose files it tracks. It does not update the BuildKit frontend that a
+`# syntax=docker/dockerfile:1@sha256:...` line names. Refresh those by hand
+when you refresh the base images: resolve the current digest, then put it in
+every `# syntax=` line (`deploy/Dockerfile` in ControlPlane and Dashboard,
+`examples/quickstart/cp.Dockerfile` and `gateway.Dockerfile` here):
+
+```bash
+docker buildx imagetools inspect docker/dockerfile:1 \
+  --format '{{json .Manifest}}' | jq -r .digest
+```
+
 ## Next
 
 - [Production hardening](hardening.md): trust-root pinning as a go-live
