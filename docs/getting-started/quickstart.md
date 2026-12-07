@@ -102,11 +102,15 @@ admin, and the bootstrap self-disables. Fish it out and claim it:
 until docker compose logs controlplane | grep -q "FIRST-ADMIN BOOTSTRAP CREDENTIAL"; do sleep 2; done
 BOOT_CRED=$(docker compose logs controlplane | sed -n 's/.*FIRST-ADMIN BOOTSTRAP CREDENTIAL (shown once): \([A-Za-z0-9_-]*\).*/\1/p' | head -1)
 curl -s http://127.0.0.1:8080/v1/bootstrap/claim -H 'Content-Type: application/json' \
-  -d "{\"credential\":\"$BOOT_CRED\",\"subject\":\"quickstart-admin\"}"
+  -d "{\"credential\":\"$BOOT_CRED\",\"subject\":\"sa:quickstart-admin\"}"
 ```
 
-You should see `{"status":"provisioned"}`. `quickstart-admin` is now
-platform admin, the claim is audited, and this endpoint is dead from here on.
+You should see `{"status":"provisioned"}`. The subject is the identity you
+will call the API as: the seeded `quickstart-admin` service account, whose
+principal is `sa:quickstart-admin` (see
+[How identities are named](../admin-guides/authentication.md#how-identities-are-named)).
+It is now platform admin, the claim is audited, and this endpoint is dead from
+here on.
 
 > **Warning:** the credential is printed once and only its hash is stored. In
 > a real install, claim it immediately and treat the log line as a secret.
@@ -309,13 +313,13 @@ decrypts anything, then checks every frame, and prints its verdicts on
 standard error:
 
 ```text
-object:       recording.slrec, 2774 bytes, kid 4f0c…, frame_pt_max 16384
+object:       recording.slrec, 560 bytes, kid e8d2…, frame_pt_max 16384
 record:       recording.record.json, operator-supplied, checked under slrec2-anchor/1
-structure:    COMPLETE: 1 data frame, 2537 payload bytes, 9 records, chain head sha256:…
+structure:    COMPLETE: 1 data frame, 308 payload bytes, 4 records, chain head sha256:…
 authenticity: ANCHORED: the object matches the record's sizeBytes and contentDigest
 result:       COMPLETE and AUTHENTICATED against the operator-supplied Control Plane record
-{"height":24,"sessionlayer":{"recording_id":"…","session_id":"…"},"timestamp":1785177491,"version":2,"width":80}
-[0.293425996,"i","echo hello from $(hostname); id -un"]
+{"height":24,"sessionlayer":{"recording_id":"…","session_id":"…"},"timestamp":1796600105,"version":2,"width":80}
+[0.074405772,"i","echo hello from $(hostname); id -un"]
 ```
 
 Exit status `0` means exactly that result: a complete recording, authenticated

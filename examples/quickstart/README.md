@@ -16,6 +16,11 @@ files and the test that keeps them honest. Start there.
 | `pg-init/` | Postgres first-boot init (pgcrypto) |
 | `seaweedfs/` | `s3.json`, the SeaweedFS S3 identity file holding the dev-only access key the Control Plane uses |
 
+[`scripts/run-quickstart.sh`](../../scripts/run-quickstart.sh) runs every command block of the guide,
+as written and in order, against this stack, and checks each block's output against the guide. CI
+runs it nightly and on every pull request that touches the guide or these files
+(`.github/workflows/quickstart.yml`).
+
 The two component images fetch their artifacts from GitHub Releases at build time, so building this
 stack needs egress to `github.com`. A verification failure fails the build; there is no fallback to
 an unverified artifact. That is the same verify-then-run path described in
