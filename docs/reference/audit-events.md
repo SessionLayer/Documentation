@@ -216,9 +216,12 @@ tamper-evident open/close markers for each tunnel.
 Every config write is audited with before/after state in the detail. The pattern is
 `<resource>.create`, `<resource>.update`, `<resource>.delete`, and every prefix is
 underscored regardless of how its URL path is spelled: `rule`, `role`, `role_binding`,
-`ca` (plus `ca.rotate`), `service_account`, `node_policy`, `capability_def`, `jit_policy`,
+`ca` (plus `ca.rotate`, `ca.promote` and `ca.drain`), `service_account`, `node_policy`, `capability_def`, `jit_policy`,
 `session_limit_policy`. A break-glass policy has no update operation, so it has
-`breakglass_policy.create` and `breakglass_policy.delete` only.
+`breakglass_policy.create` and `breakglass_policy.delete` only. A `ca.delete` of
+an `incoming` CA abandons its rotation. The detail of `ca.promote` carries
+`incomingTrustedForSeconds`, how long the promoted key had been in the trusted
+set, and that of `ca.drain` carries `forced` and `drainableAt`.
 
 The operator settings are a singleton, so they have an update and nothing else:
 `operator_settings.update`. It covers the retention windows, the WORM mode, the OTP lifetime,

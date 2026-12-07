@@ -521,10 +521,12 @@ rotation requires `ca:rotate`. The API never exposes private key material. See
 | `GET /v1/cas` | List CA configurations | Public/config material only |
 | `POST /v1/cas` | Register a CA configuration | Algorithm/backend mismatch is a `422` |
 | `GET /v1/cas/{caId}` | Get one CA configuration | |
-| `PUT /v1/cas/{caId}` | Update backend/keyReference/algorithm | `name`, `caKind` immutable; `version` required |
-| `DELETE /v1/cas/{caId}` | Delete a CA configuration | Deleting the sole `active` CA of a kind is a `409` |
-| `POST /v1/cas/{caId}/rotate` | Rotate the CA's key | Optional `backend`/`keyReference`/`algorithm` override the incoming key, each defaulting to the active CA's own; the old key stays trusted through the overlap window |
-| `GET /v1/cas/{caKind}/public-key` | Export an SSH CA's public key | `caKind` is `user`/`session`/`host`; requires `node:enroll` |
+| `PUT /v1/cas/{caId}` | Update backend/keyReference/algorithm | `name`, `caKind` immutable; `version` required; only an `expired` CA: an `incoming`, `active` or `outgoing` CA is a `409` |
+| `DELETE /v1/cas/{caId}` | Delete a CA configuration | `incoming`: abandons the rotation, needs `ca:rotate`; `active` or `outgoing`: `409` (an outgoing CA leaves only by a drain); `expired`: deleted |
+| `POST /v1/cas/{caId}/rotate` | Begin rotating the CA's kind | Stores a new key as `incoming`, trusted and exported but not signing; optional `backend`/`keyReference`/`algorithm` override the incoming key, each defaulting to the active CA's own; a second rotation while one is incoming is a `409`; `ca:rotate` |
+| `POST /v1/cas/{caId}/promote` | Promote the incoming CA | It becomes `active` and signs; the previous active CA becomes `outgoing`, still trusted; `ca:rotate` |
+| `POST /v1/cas/{caId}/drain` | Drain the outgoing CA | It becomes `expired` and leaves the trusted set; before its certificates can have expired, a `409` with `drainableAt`; `{"force": true}` drains at once; `ca:rotate` |
+| `GET /v1/cas/{caKind}/public-key` | Export an SSH CA's public keys | The active key, and `trusted`: every key of the kind in the trusted set; `caKind` is `user`/`session`/`host`; requires `node:enroll` |
 | `GET /v1/cas/mtls/trust-anchor` | Export the internal mTLS CA certificate | Public trust anchor; requires `gateway:enroll` |
 
 A configuration names the `caKind` (`user`/`session`/`host`), the `backend` (`local`, `aws_kms`,
@@ -532,7 +534,7 @@ A configuration names the `caKind` (`user`/`session`/`host`), the `backend` (`lo
 is rejected), and the `algorithm` (`ecdsa-p256`, `ecdsa-p384`, `ecdsa-p521`; anything else, or an
 algorithm the chosen backend cannot produce, is a `422` at validation).
 `rotationState` (`incoming`/`active`/`outgoing`/`expired`) is managed by the rotation state machine
-and read-only here.
+and read-only here, as is `trustedSince`: when the CA's key entered the trusted set.
 
 The `backend` set is wider than what can sign. `local`, `aws_kms` and `azure_keyvault` resolve to a
 signer; `vault` is refused at validation with a `422` saying the backend has no signer in this

@@ -68,10 +68,12 @@ TrustedUserCAKeys /etc/ssh/sessionlayer_session_ca.pub
 LogLevel VERBOSE
 ```
 
-> **Warning:** re-export and redistribute this file before a session CA
-> rotation drains its outgoing key, or sessions to the node stop. The platform
-> cannot verify that your fleet's trust distribution finished. See
-> [Certificate authorities](certificate-authorities.md).
+> **Warning:** during a session CA rotation, re-export this file with every
+> trusted key (`jq -r '.trusted[].opensshPublicKey'`) and redistribute it
+> before the incoming CA is promoted, or sessions to the node stop. Keep the old
+> key's line until the outgoing CA is drained. The platform cannot verify that
+> your fleet's trust distribution finished. See
+> [Certificate authorities](certificate-authorities.md#rotation-rotate-distribute-promote-drain).
 
 `LogLevel VERBOSE` makes `sshd` log the certificate key ID
 (`session_id + identity`) on every accepted login, which gives you a
