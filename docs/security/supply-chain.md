@@ -443,18 +443,47 @@ for the default one. Run `sessionlayer-agent verify --help` for the set.
 
 ## Reproducing a build independently
 
-Each release's double-build gate proves the pipeline reproduces itself; to
-reproduce independently, match the documented preconditions: the Rust
-toolchain `rust-toolchain.toml` pins at the release tag and the committed
-lockfile with `--locked`, the release tag's commit timestamp as
-`SOURCE_DATE_EPOCH`, the same `protoc` version,
-**the same base image the release workflow ran on** (`ubuntu-latest`,
-currently Ubuntu 24.04 "noble"), and (for the Control Plane jar) the pinned
-Corretto JDK build. Path remapping for the workspace, the cargo registry,
-and the double-build gate's own alternate target directory is applied by the
-release workflow via `RUSTFLAGS`; SBOM timestamps/serial numbers are
-normalized. Skip any of these preconditions, and an independent rebuild
-differs in exactly that input.
+Each release's double-build gate proves the pipeline reproduces itself. An
+independent rebuild also needs the build environment, and the C toolchain and
+libc are part of it: the remap rules in `RUSTFLAGS` address paths, not the
+startup objects and static archives the host's gcc and glibc put into the
+binary.
+
+**The Agent** is built inside a build image pinned by digest. The release
+workflow runs `scripts/release-build.sh`, which builds in
+`rust:<toolchain>-slim-trixie@sha256:…`. The image fixes the Rust toolchain
+(it must equal `rust-toolchain.toml`) and the gcc and glibc it links with.
+`protoc` comes from a fixed Debian snapshot. The build runs twice in fresh
+containers, and the release fails unless both digests match; the release notes
+name the image. The script and its digest are part of the tagged commit, and
+the release's provenance attests that commit. To reproduce a release:
+
+```bash
+git clone --depth 1 --branch v1.0.0 https://github.com/SessionLayer/Agent.git
+cd Agent
+scripts/release-build.sh ./out          # needs Docker; prints the digest
+sha256sum ./out/sessionlayer-agent      # equals the released binary's
+```
+
+First check that the clone's `git rev-parse HEAD` is the commit the release's
+provenance attests (`gh attestation verify --format json` shows it as
+`sourceRepositoryDigest`).
+
+**The Gateway and the Control Plane jar** are still built on the release
+workflow's runner. To reproduce them, match its preconditions:
+
+- the toolchain the tag pins, and the committed lockfile with `--locked`;
+- the release tag's commit timestamp as `SOURCE_DATE_EPOCH`;
+- the same `protoc`;
+- the runner's base image, which the release job's log names (`Runner Image`);
+- for the Control Plane jar, the pinned Corretto JDK build.
+
+> **Warning:** the runner image is a moving input for these two. GitHub moved
+> `ubuntu-latest` from Ubuntu 24.04 to 26.04 between two SessionLayer
+> rehearsals, and the C startup objects in the binaries changed with it (GCC
+> 15.2, `amd64v3` packages) without a commit in any repository. A rebuild in a
+> different base image differs in exactly those bytes. That is why the Agent
+> moved into a pinned build image.
 
 The gate covers artifacts, not images. Nothing rebuilds an image digest twice
 and compares, so an image is signed and attested but not reproducible in this
@@ -463,38 +492,6 @@ compiles the Control Plane jar, while the JVM the image ships is pinned
 separately, by digest, in `deploy/Dockerfile`. They are deliberately the same
 Corretto build, but that is two pins kept in step by hand, not one thing checked
 by a gate.
-
-> **Warning:** the base image is a real precondition, not a formality, and
-> it is the one most easily missed - the remap rules address *paths*, and
-> nothing in `RUSTFLAGS` normalizes the host C toolchain. Rebuilding the
-> Agent's release on Ubuntu 26.04 (glibc 2.43, gcc 15.2) with every other
-> precondition matched - same tagged commit, same pinned rustc 1.95.0, same
-> `SOURCE_DATE_EPOCH`, same `protoc` 3.21.12 - produces a **different**
-> digest, differing in `.text` (+10752 bytes) and `.comment`, the section
-> that carries the producer version string. The embedded rustc sysroot hash
-> is identical in both and neither binary contains a host path, so the
-> remapping is working; the C toolchain and libc are simply build inputs
-> too. The same rebuild inside a `ubuntu:24.04` container reproduces the
-> released digest byte-for-byte. So the digest is independently
-> re-derivable, but only in a matching environment: the double-build gate
-> proves same-image determinism, which is a real property and a narrower
-> one than cross-environment reproducibility.
-
-A recipe that reproduces the Agent's release digest exactly: `ubuntu:24.04`
-with `build-essential` and `protobuf-compiler`, the rustup toolchain
-`rust-toolchain.toml` pins at the tag (minimal profile),
-`SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)` at the release tag, then
-`cargo build --release --locked --bin sessionlayer-agent`.
-
-> **Note:** `build.rs` (tonic-prost-build) generates code under `OUT_DIR`,
-> which lives under the target directory, not under the checkout root, and a
-> panic location in that generated code embeds `OUT_DIR`'s absolute path.
-> The gate's second build points `CARGO_TARGET_DIR` outside the checkout
-> root specifically to prove reproducibility from a genuinely different
-> build directory, so the remap rule has to cover the alternate target
-> directory too (`Agent`/`Gateway` `release.yml`), not just the checkout
-> root - miss it, and that path escapes remapping and the two builds'
-> digests diverge.
 
 ## SBOMs
 
