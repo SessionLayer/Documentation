@@ -354,7 +354,9 @@ slrec-venv/bin/python examples/quickstart/tools/decrypt_slrec.py \
 ```
 
 The decrypted asciicast goes to standard output and the verdicts to standard
-error. The tool always prints two verdicts: the structure of the object, and
+error. The tool reads the object once, into a private temporary copy in
+`TMPDIR` (still encrypted), and checks it completely before it writes
+anything, so `TMPDIR` needs room for one copy of the object. The tool always prints two verdicts: the structure of the object, and
 whether it is authenticated.
 
 | Flag | Meaning |
