@@ -6,7 +6,9 @@ exit statuses and what it writes.
 
 Every run builds the cases of `contracts/recording/slrec-v2.md` Section 16.5 with
 slrec2_vectors.py, as a manifest in the Section 16.2 format, and runs each object
-vector through the command line twice: as given, and with --allow-unanchored. It also
+vector through the command line three times: as given, with --allow-unanchored, and
+with --forensic, whose output for an INCOMPLETE object is checked against a prefix
+decrypted here with slrec2_vectors' primitives rather than the tool's. It also
 checks the tool's HPKE against the RFC 9180 test vectors (Section 6.5), the `kid` of
 every manifest key (Section 16.3), and the limits of Section 10.7 with a faked length.
 
@@ -30,6 +32,7 @@ import importlib.util
 import json
 import os
 import pty
+import struct
 import subprocess
 import sys
 import tempfile
@@ -37,6 +40,7 @@ import traceback
 
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import slrec2_vectors  # noqa: E402
@@ -95,6 +99,76 @@ def run_tool(tool: str, args: list, stdout=subprocess.PIPE):
     return subprocess.run([sys.executable, tool, *args], stdout=stdout, stderr=subprocess.PIPE, timeout=600)
 
 
+def reference_prefix(obj: bytes, keys: list) -> bytes:
+    """The plaintext of an object's whole DATA frames, in order, decrypted with
+    slrec2_vectors' primitives rather than the tool's: for an INCOMPLETE object, the
+    prefix --forensic may write before it drops a trailing partial record."""
+    ref = slrec2_vectors
+    sk_r = next(k for k in keys if ref.kid_of(k.public_key()) == obj[12:44])
+    enc = obj[46:111]
+    pk_e = ec.EllipticCurvePublicKey.from_encoded_point(ec.SECP256R1(), enc)
+    info = ref.INFO_LABEL + hashlib.sha256(obj[: ref.INFO_END]).digest()
+    key, base_nonce = ref.hpke_key_schedule(sk_r.exchange(ec.ECDH(), pk_e), enc, ref.point(sk_r.public_key()), info)
+    aead = AESGCM(AESGCM(key).decrypt(base_nonce, obj[ref.INFO_END : ref.HEADER_LEN], b""))
+    out, pos, index = bytearray(), ref.HEADER_LEN, 0
+    while pos + 5 <= len(obj) and obj[pos] == ref.DATA:
+        n = struct.unpack_from(">I", obj, pos + 1)[0]
+        if pos + 5 + n > len(obj):
+            break
+        out += aead.decrypt(ref.nonce(index, ref.DATA), obj[pos + 5 : pos + 5 + n], ref.aad(index, ref.DATA))
+        pos, index = pos + 5 + n, index + 1
+    return bytes(out)
+
+
+def check_forensic(tool: str, work: str, args: list, obj_path: str, obj: bytes, key_files: dict, vec: dict) -> list:
+    """--forensic (Section 10.5): an INCOMPLETE object's verified prefix, up to its last
+    complete record, labelled, with exit status 9; every other outcome as without it."""
+    problems, e = [], vec["expected"]
+    report_path = os.path.join(work, "forensic.json")
+    run = run_tool(tool, args + ["--forensic", "--report", report_path, obj_path])
+    stderr = run.stderr.decode("utf-8", "replace")
+    if e["structure"] != "incomplete" or e["authenticity"] == "mismatch":
+        want = expected_exit(e, False)
+        if run.returncode != want:
+            problems.append(f"exit {run.returncode} with --forensic, want {want}")
+        presentable = e["structure"] in ("complete", "truncated") and e["authenticity"] != "mismatch"
+        if presentable:
+            want_sha = e.get("payload_sha256_hex")
+            if want_sha and hashlib.sha256(run.stdout).hexdigest() != want_sha:
+                problems.append("--forensic changed the payload of a presentable object")
+        elif run.stdout:
+            problems.append(f"--forensic wrote {len(run.stdout)} bytes for an outcome it must not present")
+        return problems
+    keys = []
+    for name in vec["reader_keys"]:
+        if name in key_files:
+            with open(key_files[name], "rb") as f:
+                keys.append(serialization.load_pem_private_key(f.read(), None))
+    prefix = reference_prefix(obj, keys)
+    if "payload_sha256_hex" in e and hashlib.sha256(prefix).hexdigest() != e["payload_sha256_hex"]:
+        return ["the reference prefix is not the vector's payload: the test is wrong"]
+    want_out = prefix[: prefix.rfind(b"\n") + 1]
+    if run.returncode != 9:
+        problems.append(f"exit {run.returncode} with --forensic, want 9: {stderr.strip()[-300:]}")
+    if run.stdout != want_out:
+        problems.append(
+            f"--forensic wrote {len(run.stdout)} bytes, want the {len(want_out)} of the "
+            f"{len(prefix)}-byte verified prefix up to its last complete record"
+        )
+    if "INCOMPLETE" not in stderr or "--forensic" not in stderr:
+        problems.append("the forensic output is not labelled INCOMPLETE")
+    if not e["authenticated"] and "NOT AUTHENTICATED" not in stderr:
+        problems.append("the forensic output is not labelled NOT AUTHENTICATED")
+    if os.path.exists(report_path):
+        with open(report_path) as f:
+            got = json.load(f)
+        if got.get("exit_status") != 9 or got.get("forensic") is not True:
+            problems.append(f"the report says exit {got.get('exit_status')}, forensic {got.get('forensic')}")
+    else:
+        problems.append("no report written with --forensic")
+    return problems
+
+
 def check_object_vector(tool: str, work: str, manifest_dir: str, key_files: dict, vec: dict) -> list:
     problems = []
     if "object_b64" in vec:
@@ -151,6 +225,7 @@ def check_object_vector(tool: str, work: str, manifest_dir: str, key_files: dict
             problems.append("TRUNCATED is not shown as capture that stopped early")
         if vec["name"] == "magic-slrec1" and "pre-1.0" not in stderr:
             problems.append("SLREC1 is not named as the pre-1.0 format")
+    problems += check_forensic(tool, work, args, obj_path, obj, key_files, vec)
     return problems
 
 
@@ -358,6 +433,22 @@ def check_tool(checks: Checks, tool_path: str, tool, manifest_path: str) -> None
     if "ls" in text:
         problems.append("keystrokes were rendered")
     checks.result("--text renders output events with control sequences removed", problems)
+
+    # --forensic with --text: an INCOMPLETE prefix rendered like a recording, exit status 9.
+    problems = []
+    cut_path = os.path.join(work, "missing-final.slrec")
+    with open(cut_path, "wb") as f:
+        f.write(base64.b64decode(vectors["missing-final"]["object_b64"]))
+    run = run_tool(tool_path, ["--key", key_path, "--forensic", "--text", cut_path])
+    text = run.stdout.decode("utf-8")
+    if run.returncode != 9 or not text:
+        problems.append(f"exit {run.returncode}, {len(text)} characters")
+    if any((ord(ch) < 0x20 and ch not in "\t\n") or 0x7F <= ord(ch) <= 0x9F for ch in text):
+        problems.append("a control character reached the output")
+    run = run_tool(tool_path, ["--key", key_path, "--text", cut_path])
+    if run.returncode != 4 or run.stdout:
+        problems.append(f"without --forensic: exit {run.returncode}, {len(run.stdout)} bytes written")
+    checks.result("--forensic --text renders an INCOMPLETE prefix; without --forensic nothing is written", problems)
 
     # R8: a header record that is not UTF-8 JSON without a BOM is reported as not conforming,
     # and the events after it are still shown.

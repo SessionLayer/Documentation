@@ -363,6 +363,7 @@ whether it is authenticated.
 | `--record FILE` | The recording's Control Plane record: the JSON of `GET /v1/recordings/{recordingId}`. Without it the object cannot be authenticated. |
 | `--allow-unanchored` | Exit `0` for a complete object that cannot be authenticated, because no record was given or the record has no `contentDigest`. The tool still prints `COMPLETE, NOT AUTHENTICATED`. |
 | `--text` | Write only the terminal output, as plain text with control sequences removed. |
+| `--forensic` | For an incomplete object only: write the part its verified frames hold, up to the last complete record, labelled `INCOMPLETE`, and exit `9`. Every other outcome is unchanged. See [Recover an incomplete recording](#recover-an-incomplete-recording). |
 | `--report FILE` | Also write the verdicts to `FILE` as JSON. |
 
 The tool compares the object's size and SHA-256 digest with the record's
@@ -379,7 +380,8 @@ complete or truncated and nothing contradicts the record.
 | `2` | Complete, not authenticated: no record, or a record without `contentDigest`. |
 | `3` | Truncated and authenticated: capture stopped before the session ended, and the recording covers its start. |
 | `8` | Truncated, not authenticated. |
-| `4` | Incomplete: the object ends without its final frame, so it was cut short after it was written. |
+| `4` | Incomplete: the object ends without its final frame, so it was cut short after it was written. Nothing is written. |
+| `9` | Incomplete, and `--forensic` wrote the verified part. Never a success. |
 | `5` | The object does not match the record. It is not the recording that was finalized. |
 | `6` | Unsupported format, algorithm or flags. An `SLREC1` object is the pre-1.0 format. |
 | `7` | None of the keys given has the object's `kid`. |
@@ -387,7 +389,8 @@ complete or truncated and nothing contradicts the record.
 | `64` | A usage error, or a key, object or record that cannot be read. |
 
 Where more than one row applies, a mismatch with the record (`5`) wins, then
-the rows in the order `6`, `7`, `1`, `4`, `8`, `3`, `2`.
+the rows in the order `6`, `7`, `1`, `4` (or `9` with `--forensic`), `8`, `3`,
+`2`.
 
 An authenticated result is only as strong as the record you give the tool.
 Fetch it from the Control Plane API yourself, as above. A record file that
@@ -402,6 +405,36 @@ returned while that key was configured, so it names the private key you need.
 > the 0.0.x releases, and the tool refuses such an object with exit status
 > `6`. 1.0 is a fresh install; keep a 0.0.x copy of the decrypt tool to read
 > recordings made before it.
+
+### Recover an incomplete recording
+
+A Gateway that stops without finishing a recording (a crash, a `SIGKILL`, a
+lost node) leaves its spool file behind. The next start moves it to
+`recording-spool/quarantine/` in the Gateway's data directory, next to a
+`.meta` file naming its recording and session, and raises the
+`recording_spool_quarantined` alert. The Control Plane's reaper later marks
+that recording failed. The file is an incomplete object: everything the
+Gateway sealed up to its last flush, with no final frame.
+
+`--forensic` writes what such an object can safely show:
+
+```bash
+slrec-venv/bin/python examples/quickstart/tools/decrypt_slrec.py \
+  --key customer-recording-key.pem --forensic \
+  slrec2-<id>.spool > recovered.cast
+```
+
+It writes only frames that decrypted and verified, in order, and stops at the
+last complete record, so no bytes of a cut frame or a cut record reach the
+output. The verdict says `INCOMPLETE`, and `NOT AUTHENTICATED`: the Control
+Plane holds no digest for the object, and anyone with the customer public key
+could build an incomplete object. Treat the output as evidence of what the
+Gateway had captured, not as the recording. The tool exits `9`, so a script
+cannot take it for a success.
+
+Nothing deletes the quarantine. Recover each file, then delete it with its
+`.meta` file. While the quarantine holds more than the Gateway's
+`ssh.recorder.spool_quarantine_bytes`, the Gateway admits no recorded session.
 
 ## Tamper evidence
 
