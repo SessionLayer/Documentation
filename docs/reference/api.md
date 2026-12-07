@@ -855,6 +855,7 @@ additionally filtered to the caller's RBAC scope. See [Audit](../admin-guides/au
 |---|---|---|
 | `GET /v1/audit-events` | Search the stream, newest first | Cursor-paginated; read-only |
 | `GET /v1/audit-events/{auditEventId}` | Get one event | |
+| `GET /v1/audit-chain/verification` | Recompute the audit chain, one page at a time | `audit:read` with no scope; optional `fromSeq`, `recordHash` (a checkpoint) and `maxRows`; one walk at a time per replica, otherwise `429`. See [Audit](../admin-guides/audit.md#verify-the-chain) |
 
 Search dimensions: `actor`, `subject`, `action` (for example `lock.create`), `outcome` (one of
 `success`, `denied`, `failure`, `error`; the value for a denial is `denied`, never `deny`), `sessionId`,
@@ -875,9 +876,10 @@ without narrowing by a dimension you could not otherwise see. It also carries th
 That restriction is the point: results are scope-filtered, and a chain walk over a filtered view
 reads clean even when the rows it could not see contain the break, so exposing the fields to a
 scoped reader would offer a verification that does not verify. What they support is a linkage check
-(`prevHash` of each event against `recordHash` of its predecessor) and `seq` density. Recomputing
-`recordHash` is not possible from the API: it is taken over the Control Plane's canonical event
-encoding, which is not part of this contract.
+(`prevHash` of each event against `recordHash` of its predecessor). `seq` increases but is not
+gapless, so a gap is not a missing row. `recordHash` is taken over the Control Plane's canonical
+event encoding, which is not part of this contract, so recomputing it is the Control Plane's job:
+`GET /v1/audit-chain/verification` does it.
 
 ## Next
 

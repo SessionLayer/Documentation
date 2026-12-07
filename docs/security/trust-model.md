@@ -165,7 +165,9 @@ allows; train users to deny any code they did not start.
 ### Tamper evidence is hash-chain + WORM, not an external anchor
 
 Audit events and recordings are hash-chained and land in object-locked
-storage; any mutation, removal, or reorder is detectable. But the audit
+storage; any mutation, removal from the middle, or reorder is detectable. A
+removal of the newest events is detectable only against a checkpoint you kept
+off the platform ([Audit](../admin-guides/audit.md#keep-checkpoints-off-the-platform)). But the audit
 chain head lives in the same Postgres as the data, so an attacker with full
 database superuser control who also defeats the append-only trigger could
 rewrite history and its chain. The externally-anchored Merkle root that
