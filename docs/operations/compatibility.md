@@ -7,8 +7,8 @@ changes or goes.
 ## Versions in the 1.0.0 release
 
 Every component, and its chart, is versioned `1.0.0`. The protocols between components carry their
-own versions, and the Contracts bundle that defines them is tagged `v2.0.0` (its `v1.x` tags were
-used before 1.0).
+own versions, and the Contracts bundle that defines them is tagged `v2.0.0`. A bundle tag is not a
+component version: the last bundle released before 1.0 was `v0.3.1`, and there is no `v1.x` bundle.
 
 | Component | Version | Chart | gRPC protocol | Agent↔Gateway wire | Recording format | REST API |
 |---|---|---|---|---|---|---|

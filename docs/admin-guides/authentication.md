@@ -124,10 +124,15 @@ a CA you run, issued for `sa:<name>`.
 
 ## Pinning: why the second login is silent
 
-After a successful device-flow or OTP login, the Gateway pins the public key
-the client offered: `{fingerprint, identity, source CIDR, allowed logins,
-expiry}`. Reconnecting within the TTL from a matching source authenticates
-silently as method 2: no browser, no prompt. This is what makes `ssh` feel
+After a successful device-flow or OTP login, the Control Plane pins the public
+key the client proved it holds in that connection: `{fingerprint, identity,
+source CIDR, allowed logins, expiry}`. Such a pin has `origin: auto`. Its source
+is the login's address (a /32, or a /64 for IPv6), its allowed logins are those
+the login's authorization allowed, and it expires no later than that
+authorization's grant. Reconnecting within the TTL from a matching source
+authenticates silently as method 2: no browser, no prompt. A later login with
+the same key reissues the pin while it is unrevoked. A revoked pin is never
+reinstated: a later login creates a new pin with a new `id`. This is what makes `ssh` feel
 normal day-to-day, and it also works with hardware-backed keys: an
 `sk-ecdsa` FIDO2 key can be the pinned key, so possession of the hardware
 token is what reconnects.
@@ -141,9 +146,13 @@ Pins are an authentication shortcut only:
 - Every reconnect re-runs full authorization; pins live only in the Gateway's
   outer-leg verifier and are never trusted by any node.
 
-Admins can list and revoke pins, and pins are revoked automatically on
-offboarding, on a lock, and on OIDC back-channel logout where the IdP
-supports it.
+Admins can list, create and revoke pins. A pin created through
+`POST /v1/pins` has `origin: admin`, and creating one for a key the identity
+already holds an unrevoked pin for reissues that pin, an auto pin included, as
+an admin pin. The only automatic revocation is OIDC back-channel logout, where
+the IdP supports it. A [lock](locks.md) denies the identity but leaves its pins,
+which work again once the lock is released, so offboarding is a lock followed by
+a revoke (below).
 
 Back-channel logout is EXPERIMENTAL in 1.0. The IdP posts a `logout_token`
 to `/v1/auth/backchannel-logout`, and the Control Plane revokes every pin of
@@ -161,7 +170,7 @@ parameter. Both calls need `user:manage`:
 
 ```bash
 curl -s https://cp.example.com/v1/pins \
-  -H "Authorization: Bearer $TOKEN" | jq '.pins[] | {id, identity, fingerprint, principals, expiresAt}'
+  -H "Authorization: Bearer $TOKEN" | jq '.pins[] | {id, identity, origin, fingerprint, principals, expiresAt}'
 
 # or one person's:
 curl -s -G https://cp.example.com/v1/pins \
@@ -173,6 +182,7 @@ curl -s -G https://cp.example.com/v1/pins \
 {
   "id": "01a00706-7066-7c44-bedc-60d5b9a0b3f7",
   "identity": "alice@example.com",
+  "origin": "auto",
   "fingerprint": "SHA256:vksMx43C7+OSA/Dl6FUMVuJm46mwAEMoKQgwJb5HR2U",
   "principals": ["deploy", "dba"],
   "expiresAt": "2026-08-15T21:04:17.637795Z"

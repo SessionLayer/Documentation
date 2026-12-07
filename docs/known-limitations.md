@@ -192,6 +192,20 @@ Impact: while a signer is down, no new session starts, break-glass included.
 Workaround: keep the CA backend highly available, and keep the node's native SSH or console access
 as your recovery path. See [Certificate authorities](admin-guides/certificate-authorities.md).
 
+### The Agent does not manage `TrustedUserCAKeys`
+
+Nodes trust the session CA through their `TrustedUserCAKeys` file, which you install with your own
+configuration management. The Agent does not write it, and the Control Plane cannot see it.
+
+Impact: in a session CA rotation, the earliest safe promote is when your distribution of the
+incoming key has reached every node. A promote before that refuses sessions on the nodes that do not
+trust the new key yet.
+
+Workaround: write every key in `trusted` (`GET /v1/cas/session/public-key`) to every node, and
+promote only once that has landed. The incoming CA's `trustedSince`, and the `ca.promote` audit
+detail `incomingTrustedForSeconds`, say how long its key had been exported. See
+[Certificate authorities](admin-guides/certificate-authorities.md).
+
 ### NATS is the only coordination backend
 
 Other coordination backends exist only as an extension point. NATS must run behind a TLS and
