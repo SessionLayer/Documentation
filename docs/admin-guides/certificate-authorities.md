@@ -60,24 +60,25 @@ reserved for actual CA-key compromise, never a routine access-removal tool.
 
 ## Backends
 
-`local`, `aws_kms` and `azure_keyvault` sign in a shipped build. `vault`
-remains an integration seam: the classes exist and are tested, but they consume
-an interface that nothing in the release implements, and no bean constructs
-one. The write path refuses it with a `422`.
+All four backends sign: `local`, and three key services, `aws_kms`,
+`azure_keyvault` and `vault` (a HashiCorp Vault or OpenBao SSH secrets engine).
+A key service signs only on a Control Plane configured for it: naming one that
+is not configured is refused at the write with a `422`.
 
 | Backend | Key lives in | Signer in a shipped build |
 |---|---|---|
 | `local` | the Control Plane's database, envelope-encrypted under a KEK | yes |
 | `aws_kms` | AWS KMS | yes, once `sessionlayer.ca.aws.*` names the account and region |
 | `azure_keyvault` | Azure Key Vault | yes, once `sessionlayer.ca.azure.vault-uri` names the vault |
-| `vault` | HashiCorp Vault's SSH engine | no: `VaultSshEngine` seam, unimplemented |
+| `vault` | a HashiCorp Vault or OpenBao SSH secrets engine | yes, once `sessionlayer.ca.vault.*` names the server and how to authenticate |
 
-The refusal is deliberate. A CA configured on a seam would take the write and
-then fail every signature, and for the session CA that means no new session
-anywhere. The same predicate answers both the write path and the signer
+The refusal is deliberate. A CA on an unconfigured key service would take the
+write and then fail every signature, and for the session CA that means no new
+session anywhere. The same predicate answers both the write path and the signer
 lookup, so the set the API accepts and the set that can sign cannot drift
-apart. Rows naming a seam stay readable, so a database carried from an older
-deployment still starts; those CAs cannot sign.
+apart. A stored row naming a key service that is no longer configured stays
+readable, so the Control Plane still starts, but that CA cannot sign until the
+service is configured again.
 
 Neither key service ever falls back to `local`. An unreachable vault or KMS
 endpoint, a `keyReference` that is malformed for its backend, or missing pinned
@@ -86,7 +87,8 @@ signing from the database; only a CA row actually naming `local` ever reaches
 the local key material.
 
 Three algorithms are supported, all ECDSA: `ecdsa-p256` (the default and the
-portable choice every backend can produce), `ecdsa-p384`, and `ecdsa-p521`.
+portable choice every backend can produce), `ecdsa-p384`, and `ecdsa-p521`. The
+three key services produce `ecdsa-p256` only.
 Anything else is rejected at validation with a `422`, before anything is
 stored, as is an algorithm the chosen backend cannot produce.
 
@@ -103,11 +105,20 @@ stored, as is an algorithm the chosen backend cannot produce.
 
 Moving a SSH CA onto a key service is a configuration change plus a rotation:
 see [Adopt Key Vault for a CA](#adopt-key-vault-for-a-ca) and
-[Adopt AWS KMS for a CA](#adopt-aws-kms-for-a-ca) below. `vault` remains a
-build step: bind your SDK against the `VaultSshEngine` interface and that
-backend becomes writable and signable in that build. Signature normalization,
-the per-backend algorithm table and the fail-closed contract are already
-implemented on this side of the seam; the call to Vault is the missing piece.
+[Adopt AWS KMS for a CA](#adopt-aws-kms-for-a-ca) below. For `vault`, configure
+`sessionlayer.ca.vault.*` ([Control Plane configuration](../reference/config-control-plane.md)),
+create a CA role (`key_type=ca`) on an SSH secrets engine mount, and rotate onto
+it with `{"backend": "vault", "keyReference": "<mount>/roles/<role>"}`, then
+distribute, promote and drain as for any rotation. The Control Plane never
+creates or changes anything in Vault. It reads the role and refuses one whose
+certificates would fall outside this kind's profile, or whose CA key is not
+ECDSA P-256, then pins that CA key. From then on it sends only the subject's
+public key to `<mount>/sign/<role>`, never `/issue`, and checks every field and
+the signature of each certificate it gets back against the pinned key. Its
+Vault policy needs `read` on `<mount>/config/ca` and `<mount>/roles/<role>`
+(and `<mount>/issuer/*` on OpenBao when the role pins an issuer), and `update`
+on `<mount>/sign/<role>`. A user-facing CA on Vault also needs
+`sessionlayer.ca.vault.user-cert.key-id-pattern`.
 
 Read the CA configurations over the API (`ca:manage`):
 
@@ -162,10 +173,7 @@ read of any CA ever returns private material.
 
 > **Note:** the export projects the CA's stored public key, present for every
 > backend that signs. Adopting a key service persists the public half it fetched
-> at rotation time, the same column a `local` CA's key populates. A
-> `vault`-backend row has no key provisioned for it, so this returns `404` for
-> that kind, and that CA cannot sign either. Rotate it, naming a backend that
-> signs, to bring the kind back onto a key that works.
+> at rotation time, the same column a `local` CA's key populates.
 
 The internal mTLS CA is not served here. It is an X.509 trust anchor rather
 than an SSH CA, and it has its own export at `/v1/cas/mtls/trust-anchor` (see
@@ -483,12 +491,12 @@ curl -s -X POST https://cp.example.com/v1/cas/$CA_ID/rotate \
 > exact key version it already points to, and an `aws_kms` CA the exact key ARN,
 > both changing nothing operationally. `backend`, `keyReference`, and
 > `algorithm` are real, validated overrides for the incoming key: naming a
-> backend this build has no signer for, a Key Vault reference that is
-> unversioned or names a different vault, or a KMS reference that is an alias or
-> names a different account, is a `422` before anything is written. This also
-> means rotating a CA carried from an older deployment on `vault` does not
-> self-heal on an empty body: an omitted `backend` inherits that same
-> non-signing backend and the rotation is refused. Name the backend explicitly,
+> key service this Control Plane is not configured for, a Key Vault reference
+> that is unversioned or names a different vault, a KMS reference that is an
+> alias or names a different account, or a Vault reference that is not
+> `<mount>/roles/<role>`, is a `422` before anything is written. An omitted
+> `backend` inherits the active CA's, so a CA whose key service is no longer
+> configured does not self-heal on an empty body: name the backend explicitly,
 > `{"backend": "local"}` or one of the adoptions above, to bring the kind back
 > onto a key that signs.
 

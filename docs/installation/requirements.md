@@ -71,13 +71,12 @@ platform is developed and continuously tested against.
 
 > **Warning:** `local`, protected by a real key-encryption key, is a
 > legitimate production CA backend for every CA kind. See
-> [Production hardening](../security/hardening.md). Azure Key Vault and AWS KMS
-> are the alternatives that actually sign in this build, for the three SSH CAs
-> (`user`/`session`/`host`); HashiCorp Vault remains an integration seam a
-> deployment would have to bind its own SDK against. The internal mTLS CA
-> cannot move off `local` regardless. See
+> [Production hardening](../security/hardening.md). Azure Key Vault, AWS KMS,
+> and a HashiCorp Vault or OpenBao SSH secrets engine are the alternatives for
+> the three SSH CAs (`user`/`session`/`host`). The internal mTLS CA cannot move
+> off `local` regardless. See
 > [Certificate authorities](../admin-guides/certificate-authorities.md)
-> for both adoption procedures.
+> for the adoption procedures.
 
 ## Nodes
 

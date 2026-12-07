@@ -135,11 +135,10 @@ session-end write rather than lose a row of documentation. The Control Plane wri
 (a lock tore the session down), `error`, `truncated` (the recording did not seal cleanly) and
 `gateway_removed`.
 
-One stored set is deliberately wider than what the platform can use. `ca_config.backend` stores all
-four values, and `local`, `aws_kms` and `azure_keyvault` sign. `vault` is a seam whose classes
-consume an interface nothing in this build implements, so the write path refuses it with a `422` and
-the signer path fails closed on it, both asking one shared predicate rather than two lists that
-could drift.
+`ca_config.backend` stores all four values, and all four sign. A key service (`aws_kms`,
+`azure_keyvault`, `vault`) signs only on a Control Plane configured for it: the write path refuses
+an unconfigured one with a `422` and the signer path fails closed on it, both asking one shared
+predicate rather than two lists that could drift.
 
 `ca_config.algorithm` and `operator_settings.recording_key_seal_algorithm` admit only what the
 platform can use: the three ECDSA curves, of which every backend other than `local` produces only
