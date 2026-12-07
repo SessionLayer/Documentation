@@ -536,14 +536,15 @@ algorithm the chosen backend cannot produce, is a `422` at validation).
 `rotationState` (`incoming`/`active`/`outgoing`/`expired`) is managed by the rotation state machine
 and read-only here, as is `trustedSince`: when the CA's key entered the trusted set.
 
-The `backend` set is wider than what can sign. `local`, `aws_kms` and `azure_keyvault` resolve to a
-signer; `vault` is refused at validation with a `422` saying the backend has no signer in this
-build. The write path and the signer path ask the same question, so a backend the API accepts is one
-that can issue. A stored row naming a backend that cannot sign still reads back, and fails at the
-first signature instead. Each key-service backend additionally constrains its `keyReference`, checked at
-the same validation step: `azure_keyvault` requires a fully versioned Key Vault identifier, and
-`aws_kms` a key ARN in the configured account, region and partition (never an alias, never a bare
-key id). Either is a `422` on a Control Plane that has not configured that backend. See
+All four backends sign. A key service (`aws_kms`, `azure_keyvault`, `vault`) signs only on a
+Control Plane configured for it, and naming one that is not configured is a `422` at validation.
+The write path and the signer path ask the same question, so a backend the API accepts is one that
+can issue. A stored row naming a key service that is no longer configured still reads back, and
+fails at the first signature instead. Each key service constrains its `keyReference`, checked at the
+same validation step: `azure_keyvault` requires a fully versioned Key Vault identifier, `aws_kms` a
+key ARN in the configured account, region and partition (never an alias, never a bare key id), and
+`vault` an SSH secrets engine role as `<mount>/roles/<role>`. The three key services produce
+`ecdsa-p256` only. See
 [Certificate authorities](../admin-guides/certificate-authorities.md) for the two adoption
 procedures and [Production hardening](../security/hardening.md) for the KEK that protects whatever
 remains on `local`.

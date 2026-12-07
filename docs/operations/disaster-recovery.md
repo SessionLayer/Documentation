@@ -370,13 +370,13 @@ In every leak case, lock before you replace the key. A
 [lock](../admin-guides/locks.md) is immediate and un-overridable; the new key
 is the durable fix that follows it.
 
-Rotation is the call that replaces the key, and this build signs with `local`,
-`aws_kms` and `azure_keyvault`. If a database carried from an older deployment
-holds a CA on `vault`, that CA already cannot sign, and rotating it does not
-self-heal by default: an empty rotate body inherits the CA's current
-(non-signing) backend and is refused with the same `422` the write path gives.
-Name the backend explicitly, `{"backend": "local"}` or one of the key-service
-adoptions, to bring the kind back onto a key that works. See
+Rotation is the call that replaces the key, and every backend signs: `local`,
+`aws_kms`, `azure_keyvault` and `vault`. A CA whose key service is no longer
+configured on this Control Plane cannot sign, and rotating it does not self-heal
+by default: an empty rotate body inherits the CA's current backend and is
+refused with the same `422` the write path gives. Name the backend explicitly,
+`{"backend": "local"}` or one of the key-service adoptions, to bring the kind
+back onto a key that works. See
 [Certificate authorities](../admin-guides/certificate-authorities.md).
 
 ### What rotation does and does not fix
@@ -407,9 +407,10 @@ between.
 > reference, and algorithm the active CA already has - it is not a way to
 > change any of the three. `backend`, `keyReference`, and `algorithm` are real,
 > validated overrides for the incoming key, checked before anything is
-> written: naming a backend this build has no signer for, a Key Vault reference
-> that is unversioned or names a different vault, or a KMS reference that is an
-> alias or names a different account, is a `422` and the CA is untouched.
+> written: naming a key service this Control Plane is not configured for, a Key
+> Vault reference that is unversioned or names a different vault, a KMS reference
+> that is an alias or names a different account, or a Vault reference that is
+> not `<mount>/roles/<role>`, is a `422` and the CA is untouched.
 > Adopting a key service, and moving a compromised key onto a new key version or
 > a new key ARN, both require naming the new `backend`/`keyReference` explicitly
 > in the request; re-sending an empty body against a key-service CA re-adopts

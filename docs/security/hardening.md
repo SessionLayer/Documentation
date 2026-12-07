@@ -137,32 +137,29 @@ blocks that long by design rather than hang half-ready.
 
 ## 3. CA backends: `local`, and a key service for the three SSH CAs
 
-Three of the four backends sign on the shipped build, and each key service stays
-off until you configure it.
+All four backends sign, and each key service stays off until you configure it.
 
 | Backend | Signs | Configured by |
 |---|---|---|
 | `local` | yes | nothing to set; every CA starts here at cold start |
 | `azure_keyvault` | yes | `sessionlayer.ca.azure.*` |
 | `aws_kms` | yes | `sessionlayer.ca.aws.*` |
-| `vault` | no | not implemented in this build |
+| `vault` | yes | `sessionlayer.ca.vault.*` (a HashiCorp Vault or OpenBao SSH secrets engine) |
 
-> **Warning:** `vault` still refuses `POST /v1/cas` and `PUT /v1/cas/{caId}`
-> with a `422` saying the backend has no signer in this build. There is no
-> configuration that turns it on, and a row that already carries it cannot
-> issue: the failure surfaces at the first session or host certificate, which
-> stops the platform brokering sessions. A Control Plane that has not
-> configured `sessionlayer.ca.azure.*` or `sessionlayer.ca.aws.*` refuses that
-> backend the same way, naming the property to set.
+> **Warning:** a Control Plane that has not configured a key service refuses
+> `POST /v1/cas`, `PUT /v1/cas/{caId}` and a rotation naming it with a `422`
+> that names the property to set. A stored row that names a key service no
+> longer configured cannot issue: the failure surfaces at the first session or
+> host certificate, which stops the platform brokering sessions.
 
 The internal mTLS CA is different: it cannot move to a key service at all. It
 is deliberately absent from `/v1/cas` and has no rotate operation, so it stays
 on `local` for the life of a deployment, and the KEK below protects it
 regardless of what you do with the three SSH CAs. See
 [Certificate authorities](../admin-guides/certificate-authorities.md)
-for the two adoption procedures, and
-[Data model](../reference/data-model.md#enums) for why the stored backend set
-is wider than the usable one.
+for the adoption procedures, and
+[Data model](../reference/data-model.md#enums) for how the stored backend set
+and the signer path stay one predicate.
 
 For every CA still on `local` - the internal mTLS CA always, the three SSH CAs
 by default - the private key lives in the Control Plane's process,
