@@ -48,8 +48,8 @@ sessions regardless of Gateway headroom.
 | Resource | Agentless node | Outbound-agent node |
 |---|---|---|
 | File descriptors | 2 (outer TCP socket, inner TCP socket to the node) | 1 (outer socket; the inner leg multiplexes over the agent's existing WebSocket) |
-| Recording spool memory | Up to `ssh.recorder.spool_memory_threshold_bytes` (8 MiB) of ciphertext, then it spills to disk | Same |
-| Recording spool disk | Everything past 8 MiB, up to `ssh.recorder.max_object_bytes` (4 GiB) | Same |
+| Recording spool memory | Up to `ssh.recorder.spool_memory_threshold_bytes` (64 KiB) of ciphertext, and at most until its first timer flush (`ssh.recorder.flush_interval_ms`, 1 s); then it moves to disk | Same |
+| Recording spool disk | The rest of the recording, up to `ssh.recorder.max_object_bytes` (4 GiB), within the per-identity `spool_identity_cap_bytes` (4 GiB) and the Gateway-wide `spool_capacity_bytes` (16 GiB) | Same |
 | Plaintext held | One partial frame, `ssh.recorder.frame_plaintext_bytes` (16 KiB), in a scrub-on-drop buffer | Same |
 | Inner flow-control window | `ssh.inner.window_bytes` (2 MiB) per channel, in-flight bound rather than a fixed allocation | Same |
 

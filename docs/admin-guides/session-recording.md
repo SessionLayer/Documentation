@@ -52,12 +52,25 @@ mid-session, the session is refused or torn down. No recording, no session.
 
 A Gateway crash loses the recordings of the sessions it was carrying. A
 recording is uploaded to the WORM store when its session ends, and until then
-it lives on the Gateway: in memory while it is small (under 8 MiB by
-default), then in a spool file that a restarted Gateway does not recover.
-This is a known limitation of 1.0. The sessions themselves end with the
-Gateway, so nothing runs unrecorded, but what they did before the crash is
-in the Gateway's structured log and the node's own `sshd` log, not in a
-recording.
+it lives on the Gateway: in memory until it holds
+`ssh.recorder.spool_memory_threshold_bytes` (64 KiB) or reaches its first
+timer flush, whichever comes first, then in a spool file of sealed frames.
+While a session produces output, its buffered output is sealed at least every
+`ssh.recorder.flush_interval_ms` (1 second). This is a known limitation of
+1.0. The sessions themselves end with the Gateway, so nothing runs unrecorded,
+but what they did before the crash is in the Gateway's structured log and the
+node's own `sshd` log, not in a recording.
+
+A restarted Gateway uploads none of the spool files the crashed process left.
+It moves them into `<spool_dir>/quarantine/`, and nothing clears that
+directory on its own. Each file holds its recording up to the last timer flush
+before the crash, sealed under the customer recording key, and ends without
+the final frame. The offline decrypt tool reports such a file INCOMPLETE (exit
+status `4`) and does not release its content. Delete the files once your
+retention policy allows. While they hold more than
+`ssh.recorder.spool_quarantine_bytes` (by default the whole
+`spool_capacity_bytes`), the Gateway admits no recorded session and logs a
+`recording_spool_exhausted` alert with `what=quarantine_full`.
 
 The Control Plane cleans up after such a loss. A scheduled reaper marks a
 recording `failed` once no Gateway will finalize it: its session ended
