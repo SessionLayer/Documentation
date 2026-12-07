@@ -12,7 +12,12 @@ the customer PUBLIC key can build an object that decrypts cleanly.
 
 The decrypted asciicast v2 payload goes to standard output, the verdicts to
 standard error. The payload is written only for a COMPLETE or TRUNCATED object
-that does not contradict the record.
+that does not contradict the record. With --forensic, an INCOMPLETE object (one
+that ends without its FINAL frame, such as a spool file the Gateway kept in
+quarantine after a crash) also has its prefix written: only DATA frames that
+decrypted and verified, in order, up to the last complete record (Section 10.5).
+It is labelled INCOMPLETE and, unless the record anchors it, NOT AUTHENTICATED,
+and it exits 9, never 0.
 
 Exit status (Section 10.6, first matching row wins):
 
@@ -20,7 +25,8 @@ Exit status (Section 10.6, first matching row wins):
    6  unsupported format, alg or flags; an SLREC1 object is the pre-1.0 format
    7  none of the keys given has the object's kid
    1  any other structure failure (INVALID)
-   4  INCOMPLETE: the object ends without its FINAL frame
+   4  INCOMPLETE: the object ends without its FINAL frame; nothing is written
+   9  INCOMPLETE, and --forensic wrote its verified prefix
    8  TRUNCATED, not authenticated
    3  TRUNCATED and authenticated: capture stopped before the session ended
    2  COMPLETE, not authenticated
@@ -77,6 +83,7 @@ RECORD_SCHEMA = "sessionlayer.recording.record/v1"
 DEFAULT_KEY = "/keys/customer_key.pem"
 
 EXIT_USAGE = 64
+EXIT_FORENSIC = 9
 
 
 class UsageError(Exception):
@@ -246,6 +253,11 @@ class Verdict:
     @property
     def presentable(self) -> bool:
         return self.structure in ("complete", "truncated") and self.authenticity != "mismatch"
+
+    @property
+    def forensic_prefix(self) -> bool:
+        """An INCOMPLETE object whose prefix --forensic may write (Section 10.5)."""
+        return self.structure == "incomplete" and self.authenticity != "mismatch"
 
 
 def _scan(src: _Counted, keyring: dict, v: Verdict, emit=None, keep_first_record=False) -> None:
@@ -490,7 +502,7 @@ def write_payload(path: str, keyring: dict, v: Verdict, emit) -> None:
 # Presentation (Sections 10.5, 10.6, 15.6) and the command line
 
 
-def exit_status(v: Verdict, allow_unanchored: bool = False) -> int:
+def exit_status(v: Verdict, allow_unanchored: bool = False, forensic: bool = False) -> int:
     if v.authenticity == "mismatch":
         return 5
     if v.structure == "invalid":
@@ -498,7 +510,7 @@ def exit_status(v: Verdict, allow_unanchored: bool = False) -> int:
             return 6
         return 7 if v.error == "unknown_key" else 1
     if v.structure == "incomplete":
-        return 4
+        return EXIT_FORENSIC if forensic else 4
     anchored = v.authenticity == "anchored"
     if v.structure == "truncated":
         return 3 if anchored else 8
@@ -546,7 +558,7 @@ def _authenticity_line(v: Verdict) -> str:
     return f"MISMATCH ({v.mismatch_field}): the object is not the one the record describes"
 
 
-def _result_line(v: Verdict, source: str, allow_unanchored: bool) -> str:
+def _result_line(v: Verdict, source: str, allow_unanchored: bool, forensic: bool = False) -> str:
     if v.authenticity == "mismatch":
         return (
             f"MISMATCH ({v.mismatch_field}): the object does not match the {source}. "
@@ -570,6 +582,13 @@ def _result_line(v: Verdict, source: str, allow_unanchored: bool) -> str:
         return f"INVALID ({v.error}{where}): {_MEANING[v.error]}. Nothing was written"
     if v.structure == "incomplete":
         unauth = "" if v.authenticity == "anchored" else " and NOT AUTHENTICATED"
+        if forensic:
+            frames = f"{v.data_frames} data frame{'' if v.data_frames == 1 else 's'}"
+            return (
+                f"INCOMPLETE ({v.incomplete_reason}): the object ends without its FINAL frame. It is not "
+                f"a complete recording{unauth}. --forensic writes the prefix the {frames} that decrypted "
+                f"and verified hold, up to its last complete record; exit status {EXIT_FORENSIC}"
+            )
         return (
             f"INCOMPLETE ({v.incomplete_reason}): the object ends without its FINAL frame. It is not "
             f"a complete recording{unauth}; nothing was written"
@@ -593,7 +612,7 @@ def _result_line(v: Verdict, source: str, allow_unanchored: bool) -> str:
     return line
 
 
-def report(v: Verdict, path: str, record_path: str | None, allow_unanchored: bool) -> None:
+def report(v: Verdict, path: str, record_path: str | None, allow_unanchored: bool, forensic: bool = False) -> None:
     source = "operator-supplied Control Plane record"
     out = [f"object:       {path}, {v.file_size} bytes"]
     if v.kid is not None:
@@ -604,7 +623,7 @@ def report(v: Verdict, path: str, record_path: str | None, allow_unanchored: boo
         out.append(f"record:       {record_path}, operator-supplied, checked under {ANCHOR_PROFILE}")
     out.append(f"structure:    {_structure_line(v)}")
     out.append(f"authenticity: {_authenticity_line(v)}")
-    out.append(f"result:       {_result_line(v, source, allow_unanchored)}")
+    out.append(f"result:       {_result_line(v, source, allow_unanchored, forensic)}")
     if v.authenticity == "anchored" and v.record_status == "failed":
         out.append(
             "note:         the Control Plane recorded this upload as failed; the object is the one the Gateway reported"
@@ -612,7 +631,7 @@ def report(v: Verdict, path: str, record_path: str | None, allow_unanchored: boo
     print("\n".join(out), file=sys.stderr)
 
 
-def report_json(v: Verdict, allow_unanchored: bool) -> dict:
+def report_json(v: Verdict, allow_unanchored: bool, forensic: bool = False) -> dict:
     """The verdicts, with the member names of the Section 16.2 `expected` object."""
     r = {"structure": v.structure, "authenticity": v.authenticity, "authenticated": v.authenticity == "anchored"}
     if v.structure == "incomplete":
@@ -634,7 +653,9 @@ def report_json(v: Verdict, allow_unanchored: bool) -> dict:
     if v.kid is not None:
         r["kid_hex"] = v.kid.hex()
     r["anchor_profile"] = ANCHOR_PROFILE
-    r["exit_status"] = exit_status(v, allow_unanchored)
+    r["exit_status"] = exit_status(v, allow_unanchored, forensic)
+    if forensic and v.forensic_prefix:
+        r["forensic"] = True
     return r
 
 
@@ -699,6 +720,22 @@ class TextRenderer:
                 f"record {self.first_bad}; the payload does not conform (skipped)",
                 file=sys.stderr,
             )
+
+
+class WholeRecords:
+    """Passes the payload on up to its last LF. The rest, a partial record at the end of
+    an INCOMPLETE prefix, is withheld and never written (Section 10.5)."""
+
+    def __init__(self, emit):
+        self.emit, self.held, self.written = emit, bytearray(), 0
+
+    def feed(self, data: bytes) -> None:
+        self.held += data
+        end = self.held.rfind(b"\n")
+        if end >= 0:
+            self.emit(bytes(self.held[: end + 1]))
+            self.written += end + 1
+            del self.held[: end + 1]
 
 
 def _read_file(path: str, what: str) -> bytes:
@@ -771,6 +808,12 @@ def main(argv=None) -> int:
         action="store_true",
         help="write only the recorded terminal output, as plain text with control sequences removed",
     )
+    parser.add_argument(
+        "--forensic",
+        action="store_true",
+        help="for an INCOMPLETE object, write the prefix its verified DATA frames hold, up to the last "
+        f"complete record, labelled INCOMPLETE; exit status {EXIT_FORENSIC}. Every other outcome is unchanged",
+    )
     parser.add_argument("--report", metavar="FILE", help="also write the verdicts to FILE as JSON")
     args = parser.parse_args(argv)
 
@@ -781,8 +824,9 @@ def main(argv=None) -> int:
             keyring[kid_of(key.public_key())] = key
         record = load_record(args.record) if args.record else None
         v = read_recording(args.object, keyring, record)
-        report(v, args.object, args.record, args.allow_unanchored)
-        if v.presentable:
+        forensic = args.forensic and v.forensic_prefix
+        report(v, args.object, args.record, args.allow_unanchored, forensic)
+        if v.presentable or forensic:
             if args.text:
                 renderer = TextRenderer(sys.stdout)
                 write_payload(args.object, keyring, v, renderer.feed)
@@ -792,13 +836,22 @@ def main(argv=None) -> int:
                     "payload:      not written to a terminal; redirect standard output to a file, or use --text",
                     file=sys.stderr,
                 )
+            elif forensic:
+                whole = WholeRecords(sys.stdout.buffer.write)
+                write_payload(args.object, keyring, v, whole.feed)
+                sys.stdout.buffer.flush()
+                print(
+                    f"forensic:     wrote {whole.written} of the {v.pt_len} verified payload bytes; the "
+                    f"{len(whole.held)} after the last complete record were withheld",
+                    file=sys.stderr,
+                )
             else:
                 write_payload(args.object, keyring, v, sys.stdout.buffer.write)
                 sys.stdout.buffer.flush()
         if args.report:
             try:
                 with open(args.report, "w", encoding="utf-8") as f:
-                    json.dump(report_json(v, args.allow_unanchored), f, indent=2)
+                    json.dump(report_json(v, args.allow_unanchored, forensic), f, indent=2)
                     f.write("\n")
             except OSError as e:
                 raise UsageError(f"cannot write the report {args.report}: {e.strerror}") from None
@@ -811,7 +864,7 @@ def main(argv=None) -> int:
             file=sys.stderr,
         )
         return EXIT_USAGE
-    return exit_status(v, args.allow_unanchored)
+    return exit_status(v, args.allow_unanchored, forensic)
 
 
 if __name__ == "__main__":
