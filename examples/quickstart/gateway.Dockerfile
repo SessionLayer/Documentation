@@ -21,12 +21,15 @@ RUN ASSET="sessionlayer-gateway-${GW_TAG}-linux-amd64" \
  && mv "${ASSET}" sessionlayer-gateway \
  && chmod +x sessionlayer-gateway
 
-# debian-slim, not distroless: the guide has the operator exec a shell in here,
-# which needs coreutils. A throwaway evaluation container, not the product's own
-# hardened deploy/Dockerfile.
+# debian-slim, not distroless, so an operator can exec a shell in here with
+# coreutils. A throwaway evaluation container, not the product's own hardened
+# deploy/Dockerfile, but it runs the Gateway as the same non-root uid 65532.
 FROM debian:trixie-slim@sha256:020c0d20b9880058cbe785a9db107156c3c75c2ac944a6aa7ab59f2add76a7bd
 RUN apt-get update \
  && apt-get install -y --no-install-recommends ca-certificates \
- && rm -rf /var/lib/apt/lists/*
-COPY --from=fetch /dl/sessionlayer-gateway /usr/local/bin/sessionlayer-gateway
+ && rm -rf /var/lib/apt/lists/* \
+ && groupadd --gid 65532 nonroot \
+ && useradd --uid 65532 --gid 65532 --no-create-home --shell /usr/sbin/nologin nonroot
+COPY --from=fetch --chmod=0755 /dl/sessionlayer-gateway /usr/local/bin/sessionlayer-gateway
+USER 65532:65532
 ENTRYPOINT ["/usr/local/bin/sessionlayer-gateway"]
