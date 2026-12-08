@@ -48,11 +48,14 @@ the operator's machine using a token left plugged in. Two consequences:
   registered without complaint, because a public key does not say how it was
   generated, but it is refused at every break-glass login. Set the token's PIN
   before generating the key.
-- A refused key goes on to the ordinary pin path like any other key. The
-  Gateway logs `outcome=policy_denied reason=breakglass_user_verification_missing`
-  (see the [Gateway runbook](../operations/gateway-runbook.md)). The Control
-  Plane is never asked, so the attempt records no activation and fires no
-  alert.
+- A key whose signature lacks user verification is refused as break-glass
+  and goes on to the ordinary pin path like any other key. The Gateway logs
+  `outcome=policy_denied reason=breakglass_user_verification_missing` (see the
+  [Gateway runbook](../operations/gateway-runbook.md)). It still tells the
+  Control Plane, with the signature's flags. The attempt records no
+  activation and mints no token, but for a registered key it writes a denied
+  `breakglass.resolve` row and raises a security alert that pages
+  ([When a break-glass key is refused](#when-a-break-glass-key-is-refused)).
 
 Run a [drill](#run-drills) after registering a key: it is the only way to prove
 the key was generated with user verification.
@@ -146,6 +149,43 @@ Break-glass is exempt from the concurrency cap and from per-identity
 cap. It still gets the cluster default max session duration and idle timeout,
 so an emergency session stays bounded.
 
+## When a break-glass key is refused
+
+The Gateway sends the Control Plane the FIDO flags (`sk_flags`) of every
+break-glass key signature it verifies, including one it refused itself. The
+Control Plane mints a break-glass token only when they assert both user
+presence (`0x01`) and user verification (`0x04`). For a registered key that
+falls short it writes exactly one `breakglass.resolve` audit row with outcome
+`denied`: actor `system`, the credential's identity as subject, and `reason`,
+`credential_id`, `sk_flags` and `source_ip` in the detail. It checks this
+before it checks whether the credential is still usable, so a revoked key used
+this way gives the same signal. An unknown key is refused as `no_credential`,
+whatever its flags, and raises no alert.
+
+| `reason` | Means | Security alert |
+| --- | --- | --- |
+| `user_verification_missing` | The signature did not assert user verification (no PIN or biometric), with or without user presence. | `breakglass_unverified` |
+| `user_presence_missing` | The signature asserted user verification but not user presence: no touch. | `breakglass_unverified` |
+| `flags_not_reported` | The Gateway did not send `sk_flags`, and the detail says `sk_flags: "absent"`. This says nothing about the authenticator: the Gateway is too old to report the flags. | none |
+
+`breakglass_unverified` is a kind of the `sessionlayer.security.alerts`
+counter, and the shipped `SecurityAlertRaised` rule pages on it
+([Metrics](../reference/metrics.md)). A registered key used without its PIN or
+its touch is what a stolen authenticator looks like. The Control Plane logs
+`SECURITY: the break-glass key of <identity> was presented without its PIN or touch`
+at ERROR. Treat the authenticator as stolen until its holder confirms
+otherwise: revoke the credential the row names
+(`DELETE /v1/breakglass/credentials/{credentialId}`, with its `credential_id`),
+and register a new key. A key that was generated without user verification
+gives the same signal on every use; see [Run drills](#run-drills).
+
+`flags_not_reported` is a version problem, so it is audited but never paged.
+The Control Plane logs a warning instead:
+`break-glass key <credential_id> refused: the Gateway did not report sk_flags; upgrade it`.
+Upgrade that Gateway. Until it reports the flags, the Control Plane refuses
+every break-glass key login through it. Offline codes do not depend on the
+flags.
+
 ## The break-glass policy
 
 A break-glass policy (`POST /v1/breakglass-policies`) is only a name that
@@ -187,8 +227,10 @@ consumed.
 
 A key that the drill cannot use, with the Gateway logging
 `reason=breakglass_user_verification_missing`, was generated without user
-verification. Revoke it, re-generate it with `-O verify-required`, and
-register the new key.
+verification. The Control Plane also records a denied `breakglass.resolve`
+with reason `user_verification_missing` and pages `breakglass_unverified`, so
+tell whoever is on call that it is a drill. Revoke the key, re-generate it with
+`-O verify-required`, and register the new key.
 
 ## Limits of break-glass
 

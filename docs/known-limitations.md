@@ -119,8 +119,10 @@ files it finds into `<spool_dir>/quarantine/` and uploads none of them.
 Impact: a Gateway crash keeps what its open sessions did out of the WORM store. The sessions end with
 the Gateway, so nothing runs unrecorded; the Control Plane marks the recordings `failed` and writes a
 `recording.reap` audit event for each. A quarantined file holds the recording up to its last timer
-flush, at most one second before the crash, sealed under the customer recording key, but the offline
-decrypt tool reports it INCOMPLETE (exit status `4`) and does not release its content.
+flush, at most one second before the crash, sealed under the customer recording key. The offline
+decrypt tool's `--forensic` mode releases only its verified prefix, up to the last complete record,
+labelled INCOMPLETE and, unless the tool reports it `ANCHORED`, NOT AUTHENTICATED against the Control
+Plane's record, with exit status `9`.
 
 Workaround: stop Gateways with `SIGTERM`, which drains sessions and finalizes their recordings. The
 Gateway's structured log and the node's `sshd` log still show what happened. See
