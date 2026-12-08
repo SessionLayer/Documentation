@@ -367,6 +367,10 @@ Every value must be at least one millisecond: Postgres reads `0` as no limit. A 
 breaks any of these rules fails startup. Values in `spring.flyway.init-sqls` run after the migration
 bounds, so they override them.
 
+One read is exempt from the pool's statement timeout: a page of the audit chain verification is a
+single long read of up to 50,000 rows, so it runs under its request deadline,
+`sessionlayer.web.request-timeout`, instead.
+
 ## Audit (`sessionlayer.audit.*`)
 
 | Key | Type | Default | Class | Effect |
