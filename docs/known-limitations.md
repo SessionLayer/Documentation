@@ -281,6 +281,18 @@ Impact: end-to-end session-establishment latency is not proven.
 Workaround: watch `sessionlayer.session.establishment` and `sessionlayer.cert.sign`. See
 [Metrics](reference/metrics.md).
 
+### External user CAs are ECDSA only
+
+An external user CA (`backend: external`) must have an ECDSA key: P-256, P-384 or P-521. An
+Ed25519 or RSA CA key is refused with a `422`.
+
+Impact: a step-ca, Vault or OpenBao user CA on an Ed25519 or RSA key cannot be trusted as it is.
+Vault and OpenBao SSH engines generate RSA keys unless told otherwise.
+
+Workaround: give the external CA an ECDSA key (for Vault or OpenBao, `key_type=ec key_bits=256`),
+or keep using pins, OTP or device flow for those users. Ed25519 and RSA external CAs are planned for
+1.x.
+
 ### Cloud KMS backends are validated against emulators
 
 The AWS KMS and Azure Key Vault CA backends are tested against API emulators (local-kms and Lowkey

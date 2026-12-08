@@ -15,7 +15,7 @@ supported key backends, and how to rotate a CA without fleet downtime.
 
 | CA | Signs | Who trusts it |
 |---|---|---|
-| User CA | optional short-lived certificates users present to the Gateway (for example, Vault-issued) | the Gateway's outer-leg verifier only |
+| User CA | optional short-lived certificates users present to the Gateway (for example, Vault-issued, or from an external CA such as step-ca) | the Gateway's outer-leg verifier only |
 | Session CA | the ephemeral per-session certificate the Gateway presents to the node | node `sshd`, via one `TrustedUserCAKeys` line (the only thing nodes trust) |
 | Host CA | node host certificates, and the host certificate the Gateway presents on the ProxyJump path | the Gateway's node verifier; users' `known_hosts` (`@cert-authority`) |
 
@@ -60,10 +60,12 @@ reserved for actual CA-key compromise, never a routine access-removal tool.
 
 ## Backends
 
-All four backends sign: `local`, and three key services, `aws_kms`,
+Four backends sign: `local`, and three key services, `aws_kms`,
 `azure_keyvault` and `vault` (a HashiCorp Vault or OpenBao SSH secrets engine).
 A key service signs only on a Control Plane configured for it: naming one that
-is not configured is refused at the write with a `422`.
+is not configured is refused at the write with a `422`. A fifth, `external`,
+never signs: it is the user CA's public key when that CA runs elsewhere (see
+[Trust an external user CA](#trust-an-external-user-ca)).
 
 | Backend | Key lives in | Signer in a shipped build |
 |---|---|---|
@@ -71,6 +73,7 @@ is not configured is refused at the write with a `422`.
 | `aws_kms` | AWS KMS | yes, once `sessionlayer.ca.aws.*` names the account and region |
 | `azure_keyvault` | Azure Key Vault | yes, once `sessionlayer.ca.azure.vault-uri` names the vault |
 | `vault` | a HashiCorp Vault or OpenBao SSH secrets engine | yes, once `sessionlayer.ca.vault.*` names the server and how to authenticate |
+| `external` | an outside CA, such as step-ca; the Control Plane holds only its public key | never: user CA only, trusted for user-certificate login |
 
 The refusal is deliberate. A CA on an unconfigured key service would take the
 write and then fail every signature, and for the session CA that means no new
@@ -460,6 +463,104 @@ itself; the response is a server error and the reason is in the Control Plane's
 log, so read it there before retrying. Anywhere the Control Plane names the key
 back to you, the account id is masked (`arn:aws:kms:eu-west-1:***:key/...`), so
 match on the key id rather than the whole string.
+
+## Trust an external user CA
+
+When users already get SSH certificates from a CA you run elsewhere, make that CA
+the user CA. Typical examples are step-ca, or a HashiCorp Vault or OpenBao SSH
+engine this Control Plane holds no credentials for. The `external` backend holds
+only the CA's public key. The Control Plane trusts certificates signed by it for
+user-certificate login and never signs through it: nothing is read from the
+external CA, and nothing is sent to it.
+
+The rules:
+
+- Only the user CA can be external. The session and host CAs sign, so `external` for either
+  is a `422`, and it can never be the default backend.
+- The key must be ECDSA: `ecdsa-sha2-nistp256`, `-nistp384` or
+  `-nistp521`. An Ed25519 or RSA CA key is a `422` in 1.0 (see
+  [Known limitations](../known-limitations.md)).
+  step-ca's SSH CA keys are ECDSA P-256 by default. A Vault or OpenBao SSH
+  engine defaults to RSA, so give it an EC key: `key_type=ec key_bits=256`.
+- Key ids are mapped, never taken verbatim. Set
+  `sessionlayer.ca.external.user-cert.key-id-pattern` (and optionally
+  `identity-prefix`) before you rotate: until it is set, moving the user CA
+  onto `external` is a `409`. The pattern works like the Vault one
+  ([Control Plane configuration](../reference/config-control-plane.md)).
+  A certificate naming a service account (`sa:`), or an address that could pass
+  for another, resolves to no one.
+- A key that is or was the session or host CA's key is
+  refused with a `409`, and once adopted the key can never become another kind's.
+
+> **Warning:** the Control Plane cannot see how the external CA chooses key ids,
+> so the key-id pattern is the boundary that decides which certificate names
+> whom. Every issuer on that CA key is trusted to name identities: a step-ca
+> provisioner that lets the requester choose the key id (a JWK provisioner, for
+> example) lets anyone who can use it log in as anyone the pattern admits. Issue
+> SSH user certificates from that CA only through a provisioner or role that
+> derives the key id from an authenticated identity, and anchor the pattern on
+> that identity's shape.
+
+### step-ca
+
+step-ca's OIDC provisioner writes the user's email address as the certificate's
+key id. Map it to the same identity a Control Plane OIDC sign-in gives (the
+backslashes are doubled because this is a `.properties` file; write them once in
+YAML or an environment variable):
+
+```properties
+sessionlayer.ca.external.user-cert.key-id-pattern=^([^@\\s]+@corp\\.example)$
+```
+
+Take the SSH user CA's public key from the step-ca host, and rotate the user CA
+onto it. The comment at the end of the line is not kept.
+
+```bash
+KEY=$(cat "$(step path)/certs/ssh_user_ca_key.pub")
+# USER_CA_ID: the active user CA, from GET /v1/cas.
+curl -s -X POST "https://cp.example.com/v1/cas/$USER_CA_ID/rotate" \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Idempotency-Key: user-ca-step-ca-2026q4" \
+  -H "Content-Type: application/json" \
+  -d "$(jq -n --arg key "$KEY" '{backend: "external", keyReference: $key}')"
+```
+
+`algorithm` may be left out: it is the key's own curve. Then promote the incoming
+CA, and drain the old one once nobody presents certificates it signed, as for
+any [rotation](#rotation-rotate-distribute-promote-drain). Users log in to step-ca
+as usual (`step ssh login alice@corp.example`) and connect through the Gateway
+with the certificate their agent now holds.
+
+### An external Vault or OpenBao SSH engine
+
+Use `external` for a Vault the Control Plane does not sign through; when it can
+reach Vault, prefer the `vault` backend, which also checks the role before it
+trusts the key. With `external`, those checks are yours to keep: give the
+engine an EC key, and configure the users' role the way a `vault` user CA
+requires.
+
+```bash
+vault secrets enable -path=ssh-users ssh
+vault write ssh-users/config/ca generate_signing_key=true key_type=ec key_bits=256
+vault write ssh-users/roles/users key_type=ca allow_user_certificates=true \
+  allow_user_key_ids=false key_id_format="{{token_display_name}}" \
+  allowed_users="*" ttl=8h
+# The CA's public key line (the endpoint needs no token):
+KEY=$(curl -s "$VAULT_ADDR/v1/ssh-users/public_key")
+```
+
+`allow_user_key_ids=false` stops a requester from choosing its key id, and
+`{{token_display_name}}` is the only per-person value Vault puts in one. On
+OpenBao, pin the role's `issuer_ref` to the issuer's id. Vault writes the key id
+as `<auth mount path>-<name>`, so anchor the identity's shape, not just the
+mount:
+
+```properties
+sessionlayer.ca.external.user-cert.key-id-pattern=^oidc-([^@\\s]+@corp\\.example)$
+```
+
+Then rotate the user CA onto `{"backend": "external", "keyReference": "<the key line>"}`
+as above, promote, and drain.
 
 ## Rotation: rotate, distribute, promote, drain
 
