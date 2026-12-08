@@ -288,10 +288,11 @@ Four things to know before you run it:
   lock at upload time. Recordings written while `compliance` was in force stay
   un-deletable for their full retention window after the revert, by anyone,
   including the storage root account. That is what compliance mode means.
-- The database enforces the value, not the direction. `default_worm_mode`
-  carries a `CHECK (default_worm_mode IN ('compliance', 'governance'))` and no
-  trigger. The ratchet lives in the Control Plane's API layer, so the owner
-  role is not fighting the schema.
+- The database enforces the direction against every role but the owner. The
+  `operator_settings_retention_ratchet` trigger refuses moving
+  `default_worm_mode` from `compliance` to `governance` unless `current_user`
+  is the table's owner, so the runtime role cannot weaken it, and the owner
+  role, doing this on purpose, is not fighting the schema.
 - Verify through the API, not only in `psql`:
   `curl -s https://cp.example.com/v1/operator-settings -H "Authorization: Bearer $TOKEN" | jq '{defaultWormMode, version}'`.
 

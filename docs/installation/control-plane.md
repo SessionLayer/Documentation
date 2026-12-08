@@ -235,7 +235,7 @@ The values that decide whether the install is a safe one:
 | Value | Default | Why it decides |
 |---|---|---|
 | `secrets.existingSecret` | `""` | Names the Secret carrying the two database passwords, the CA key-encryption key, the OIDC client secret, and the object-store credentials. The OIDC state HMAC key is optional: unset, it is derived from the key-encryption key. Rendering fails without it, naming every key. |
-| `recording.worm.endpoint` | `""` | Required. The application's own default points at a development object store with a well-known credential. |
+| `recording.worm.endpoint` | `""` | Required. Rendering fails without it, and the application has no default either: outside development it refuses to start without one. |
 | `image.digest` | `""` | Wins over `image.tag`. Pin the digest you verified above. |
 | `networkPolicy.enabled` | `true` | Default-deny in both directions. `wormCidrs` and `oidcCidrs` start empty, so egress to your object store and IdP is denied until you name the ranges. |
 | `podDisruptionBudget.minAvailable` | `1` | Rendering fails when this is not below `replicaCount`, because such a budget refuses every voluntary eviction and hangs a node drain. |
@@ -548,6 +548,30 @@ sessionlayer.recording.worm.region=us-east-1
 sessionlayer.recording.worm.access-key=
 sessionlayer.recording.worm.secret-key=
 ```
+
+The endpoint and the credential have no default. Outside development the
+Control Plane refuses to start without an endpoint, or with the development
+store's published secret or a `REPLACE-ME` placeholder as a credential
+([configuration reference](../reference/config-control-plane.md#worm-object-store-sessionlayerrecordingworm)).
+
+For a store behind a private CA, name a PEM bundle of the CA certificates that
+may issue its TLS certificate:
+
+```properties
+sessionlayer.recording.worm.tls.ca-file=/etc/sessionlayer/worm-ca/ca.pem
+```
+
+The Control Plane's S3 client then trusts those certificates alone, and
+nothing else in the process changes, so OIDC and the cloud key services keep
+the JVM's default trust. The endpoint must be `https`: the Control Plane
+refuses to start with the bundle set and an `http` endpoint, or with a bundle
+that holds no certificate. With the Helm chart, put the bundle in a ConfigMap
+and name it in `recording.worm.tls.caBundle.existingConfigMap`, with
+`recording.worm.tls.caBundle.key` naming the ConfigMap key that holds it
+(default `ca.pem`). The chart mounts it read-only at
+`/etc/sessionlayer/worm-ca/ca.pem` and sets
+`sessionlayer.recording.worm.tls.ca-file` to that path. Left empty, the
+default, the store gets the JVM's default trust too.
 
 The customer recording public key, retention, and compliance-vs-governance
 mode are operator settings rather than properties, managed over the API at

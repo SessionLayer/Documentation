@@ -25,7 +25,8 @@ Contracts repository, the closed list of `action` values.
 | `detail` | A small, secret-free key/value map of action-specific context; config changes carry before/after state. |
 
 Two more columns exist for integrity, not searching: each row carries the previous row's hash and
-its own record hash, forming a verifiable chain. The stream is append-only: a database trigger
+its own record hash, forming a chain that `GET /v1/audit-chain/verification` verifies
+([Audit](../admin-guides/audit.md#verify-the-chain)). The stream is append-only: a database trigger
 rejects updates and deletes, and searching never mutates it.
 
 ## Searching and alerting
@@ -99,7 +100,7 @@ to a running component ([Disaster recovery](../operations/disaster-recovery.md))
 
 | Action | Emitted when |
 |---|---|
-| `authz.decision` | A connect-time data-plane decision was made (`success` on allow, `denied` on deny). Allow events carry the full snapshot: node, labels, capabilities, access model, source IP, correlation id. `detail.group_membership` is the identity's IdP group membership at decision time (`fresh`, `stale`, `missing`, `machine`); `detail.group_membership_unknown_deny: "true"` marks a deny that only unknown membership caused; `detail.group_membership_unknown_limit: "true"` marks an allow whose session limits applied only because membership was unknown; `detail.group_membership_unknown_ignored: "true"` marks a break-glass decision made while membership was unknown. |
+| `authz.decision` | A connect-time data-plane decision was made (`success` on allow, `denied` on deny). Allow events carry the full snapshot: node, labels, capabilities, access model, source IP, correlation id. A deny carries `detail.reason`; when it is `LOCKED`, `detail.lock_id` is the id of the lock that denied it, its `id` in `GET /v1/locks`, on the standing, JIT and break-glass paths alike. `detail.group_membership` is the identity's IdP group membership at decision time (`fresh`, `stale`, `missing`, `machine`); `detail.group_membership_unknown_deny: "true"` marks a deny that only unknown membership caused; `detail.group_membership_unknown_limit: "true"` marks an allow whose session limits applied only because membership was unknown; `detail.group_membership_unknown_ignored: "true"` marks a break-glass decision made while membership was unknown. |
 | `platform.authz` | A platform-RBAC permission check ran (`success`/`denied`; the permission is the subject). |
 | `session.sign` | A session certificate was signed for an allowed connection. |
 | `session.end` | A session ended (with its end reason in the detail). |
@@ -239,8 +240,19 @@ with its own two events:
 
 ### Audit access
 
-Reading the audit stream is itself an event: `audit.search` and `audit.get`, with the query
-dimensions in the detail.
+Reading the audit stream is itself an event.
+
+| Action | Emitted when |
+|---|---|
+| `audit.search` | Someone searched the audit stream; the query dimensions are in the detail. |
+| `audit.get` | Someone read one audit event. |
+| `audit.verify` | Someone verified the audit hash chain (`GET /v1/audit-chain/verification`), one event per call. `success` when every row walked verified, `failure` when the walk found a break. The detail carries the range: `from_seq` (`oldest` when the walk started at the oldest retained row), `checkpoint` (`true` when a `recordHash` was given), `max_rows`; and the result: `anchor`, `rows_verified`, `complete`, and `head_seq` and `head_record_hash` when a row verified. A failure adds `reason`, and `failed_audit_event_id` and `failed_seq` when the walk stopped at a row. |
+
+### Audit retention
+
+| Action | Emitted when |
+|---|---|
+| `audit.prune` | Retention dropped audit partitions older than its cutoff. The database owner's prune function, `runtime.audit_prune_before`, writes this event into the chain itself, with actor `db:<role>` for the database role that ran it; a database trigger refuses an `audit.prune` row from any role but the table owner. The detail carries `cutoff`, `retention_days`, `dropped` (the partition names, comma-separated) and the boundary the oldest remaining row must match: `boundary_seq`, `boundary_prev_hash` and `boundary_record_hash`. All three are empty when no older row remains, and this event is then the oldest. A chain verification that starts at the oldest retained row checks it against the newest `audit.prune` event. Written by the database, it never passes through the forwarder below. |
 
 ### Reserved
 

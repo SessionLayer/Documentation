@@ -215,7 +215,7 @@ Operator-authored desired state. Every row carries `origin`, except `policy_epoc
 | `config.service_account` | Machine-consumer definition. Issued credentials are runtime. |
 | `config.session_limit_policy` | Per-identity overrides of `max_concurrent_sessions` / `max_session_seconds` / `idle_timeout_seconds`. Cluster defaults live in `operator_settings`. |
 | `config.policy_epoch` | Singleton (`singleton boolean UNIQUE CHECK (singleton = true)`) monotonic epoch, reserved: nothing bumps it in 1.0, so it stays `0`. A decision snapshots it into `ssh_session` and `audit_event`. |
-| `config.operator_settings` | Singleton cluster settings: KEK reference, `default_ca_backend`, `audit_retention_days` (default 365), `default_worm_mode` (default `governance`), `otp_ttl_seconds` (default 120, CHECK 60-300), the session-limit defaults, the recording fields below, and the self-disabling `bootstrap_admin_subject` / `bootstrap_credential_hash` / `bootstrap_completed` / `bootstrap_completed_at`, which are runtime-managed rather than operator-editable. |
+| `config.operator_settings` | Singleton cluster settings: KEK reference, `default_ca_backend`, `audit_retention_days` (default 365), `default_worm_mode` (default `governance`), `otp_ttl_seconds` (default 120, CHECK 60-300), the session-limit defaults, the recording fields below, and the self-disabling `bootstrap_admin_subject` / `bootstrap_credential_hash` / `bootstrap_completed` / `bootstrap_completed_at`, which are runtime-managed rather than operator-editable. Its retention and WORM fields only tighten, and `cp_runtime` cannot delete the row ([Invariants](#invariants-triggers-and-constraints)). |
 
 Recording is provisioned through `operator_settings`, and the Control Plane holds only the public
 half of the customer key:
@@ -443,14 +443,14 @@ encryption-key reference or hash-chain head, so a retention pruner has to be rec
 never fails for a missing range; it is a partition rather than a table in its own right, retention
 never drops it, and create-ahead is what keeps it empty.
 
-Three `SECURITY DEFINER` functions manage the set, so the restricted role can call them without DDL
-rights:
+Three `SECURITY DEFINER` functions manage the set. The restricted role can call the two that create
+partitions without DDL rights; only the owner can call the prune:
 
 | Function | Does |
 |---|---|
 | `audit_ensure_partition(date)` | Creates one monthly partition if it is absent (idempotent) and locks it to INSERT/SELECT for `cp_runtime`. |
 | `audit_ensure_partitions(date, int)` | Creates ahead from a month, capped at 60 months so a caller cannot spam-create partitions into a catalog-bloat DoS. |
-| `audit_prune_before(timestamptz)` | DETACHes and DROPs whole partitions entirely older than the cutoff, never a per-row DELETE. Returns the dropped names. |
+| `audit_prune_before(timestamptz)` | DETACHes and DROPs whole partitions entirely older than the cutoff, never a per-row DELETE. Refuses a cutoff inside `operator_settings.audit_retention_days`, and refuses while the `DEFAULT` partition holds a row older than the cutoff. When it drops any partition, it appends a chained `audit.prune` row under the chain lock, naming the oldest row left (`boundary_seq`, `boundary_prev_hash`, `boundary_record_hash`). Returns the dropped names. Not executable by `cp_runtime`. |
 
 Install creates ahead rather than shipping a frozen list, because partition bounds are relative to
 the install date: 19 monthly partitions starting six months before the install month, which covers
@@ -465,7 +465,8 @@ because UUIDv7 is time-ordered but not a gapless total order: `seq` gives a sing
 predecessor and makes gaps and forks detectable. It is database-only, not mapped by the ORM.
 
 The row chain is `record_hash = SHA-256(prev_hash || canonical(event))`, where `prev_hash` is the
-previous row's `record_hash` in `seq` order, with a fixed `GENESIS` value for the first row. Each
+previous row's `record_hash` in `seq` order, with a fixed `GENESIS` value for the first row. Both
+columns are `NOT NULL` and CHECKed as 64 lowercase hex digits, so no row sits outside the chain. Each
 write serializes on a transaction-scoped advisory lock (`pg_advisory_xact_lock`) inside the audit
 transaction, and the partial index `idx_audit_chain_head` on `(seq DESC) WHERE record_hash IS NOT
 NULL` keeps the chain-head read O(1). `recording_ref.hash_chain_head` is the equivalent head for a
@@ -480,14 +481,14 @@ placeholder `${cpRuntimePassword}`. R2DBC connects as `cp_runtime`; Flyway migra
 | Grant | Scope |
 |---|---|
 | `USAGE` | schemas `config` and `runtime` |
-| `SELECT, INSERT, UPDATE, DELETE` | every `config` table, and every `runtime` table not listed below |
-| `SELECT, INSERT, UPDATE` | `session_signing_token`, `recording_token`, `breakglass_token`, `breakglass_offline_code`, `gateway_enrollment_token` |
+| `SELECT, INSERT, UPDATE, DELETE` | every `config` table but `operator_settings`, and every `runtime` table not listed below |
+| `SELECT, INSERT, UPDATE` | `config.operator_settings`; `session_signing_token`, `recording_token`, `breakglass_token`, `breakglass_offline_code`, `gateway_enrollment_token` |
 | `SELECT, INSERT` | `runtime.audit_event` (parent and every partition) and `runtime.ca_key_material` |
 | `SELECT, USAGE` | sequence `runtime.audit_event_seq_seq` |
 | `EXECUTE` | `audit_ensure_partition`, `audit_ensure_partitions`, `is_ip_or_cidr`, `recording_prunable` |
 | `SELECT` | `public.flyway_schema_history`, when it exists |
 
-There is no CREATE, no ownership, no ALTER, no DROP and no DISABLE TRIGGER. Three withholdings are
+There is no CREATE, no ownership, no ALTER, no DROP and no DISABLE TRIGGER. Four withholdings are
 load-bearing:
 
 - No DELETE on the single-use token tables. A row is consumed by UPDATE only, so a consumed token
@@ -496,6 +497,8 @@ load-bearing:
   by the application.
 - No EXECUTE on `audit_prune_before`. Dropping audit partitions stays an owner-level action outside
   the application's reach.
+- No DELETE on `config.operator_settings`. The application never deletes the singleton, and without
+  this a delete followed by an insert would get round the retention ratchet below.
 
 `ALTER DEFAULT PRIVILEGES IN SCHEMA config|runtime` auto-grants CRUD on future owner-created tables,
 so a new mutable table needs no explicit `GRANT`. Function execution is closed the other way, with
@@ -509,6 +512,8 @@ functions always includes `PUBLIC EXECUTE`, and so silently does nothing.
 |---|---|---|
 | `audit_event_no_update_delete` (`runtime.audit_event_immutable()`) | `runtime.audit_event`, BEFORE DELETE OR UPDATE, per row | Raises: the table is append-only. |
 | `audit_event_no_truncate` (same function) | `runtime.audit_event`, BEFORE TRUNCATE, per statement | Raises: the table is append-only. |
+| `audit_event_prune_guard` (`runtime.audit_event_prune_guard()`) | `runtime.audit_event`, BEFORE INSERT, per row | Refuses an `audit.prune` row unless `current_user` is the table owner, which `audit_prune_before` runs as. The runtime role cannot forge a prune record to explain a cut. |
+| `operator_settings_retention_ratchet` (`config.operator_settings_retention_ratchet()`) | `config.operator_settings`, BEFORE INSERT OR UPDATE, per row | Unless `current_user` is the table owner: refuses a lower `audit_retention_days` or `recording_retention_days`, and a `default_worm_mode` moved back from `compliance`; an inserted row may not start below 365 days of either retention. The settings only tighten. |
 | `agent_identity_generation_monotonic`, `gateway_identity_generation_monotonic` (`runtime.enforce_generation_monotonic()`) | BEFORE UPDATE, per row | `generation` must not decrease. |
 | `presence_nonce_monotonic` (`runtime.enforce_presence_nonce_monotonic()`) | `runtime.presence`, BEFORE UPDATE, per row | The ownership fencing nonce must not decrease. |
 | `policy_epoch_monotonic` (`config.enforce_policy_epoch_monotonic()`) | `config.policy_epoch`, BEFORE UPDATE, per row | The epoch must not decrease. |
@@ -518,6 +523,10 @@ functions always includes `PUBLIC EXECUTE`, and so silently does nothing.
 The append-only trigger stops the honest, ORM and normal-DML paths. It does not stop a role that owns
 the table or is a superuser, which is what the `cp_runtime` grants close: INSERT and SELECT only,
 with no DISABLE TRIGGER.
+
+The prune guard and the retention ratchet compare `current_user` with the table's owner, so they bind
+`cp_runtime` and leave the owner free. Weakening retention or the WORM mode stays a database-owner
+operation, as pruning audit partitions already is.
 
 The generation counter has two guards, the `@Version` optimistic lock in the application and the
 trigger in the database. The trigger's guard is per row, so a fresh active identity for a
@@ -551,7 +560,7 @@ No raw secret is ever stored:
 | the printed-once bootstrap credential | `operator_settings.bootstrap_credential_hash` |
 | a node's host key | `pin.fingerprint`, `node_host_key.public_key`/`fingerprint`: public material |
 | CA private keys | `ca_key_material.wrapped_key` ciphertext, or nothing at all for an external key service |
-| every key reference | `ca_config.key_reference`, `recording_ref.encryption_key_ref`, `agent_identity.mtls_identity_ref`, `gateway_identity.mtls_identity_ref`, `service_account.key_reference`, `node_policy.host_pin_ref`/`host_ca_ref`: references, never key material |
+| every key reference | `ca_config.key_reference`, `recording_ref.encryption_key_ref`, `agent_identity.mtls_identity_ref`, `gateway_identity.mtls_identity_ref`, `node_policy.host_pin_ref`/`host_ca_ref`: references, never key material |
 
 Two enforcement layers back this. A structural test asserts via `information_schema` that no
 `token`/`otp`/`secret`/`private_key` column exists on those tables, and a content guard

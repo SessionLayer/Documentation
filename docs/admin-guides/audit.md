@@ -4,13 +4,15 @@ SessionLayer keeps one correlated, append-only audit stream for everything:
 SSH session events from the Gateway and web/admin events from the Control
 Plane land in the same store, joined by a correlation id. This guide shows
 you how to search it, how to reconstruct a full story
-(approve → connect → run → replay), and how retention, legal hold, and
-deletion work, including the WORM-correct delete semantics.
+(approve → connect → run → replay), how to verify its hash chain, and how
+retention, legal hold, and deletion work, including the WORM-correct delete
+semantics.
 
 ## Prerequisites
 
 - [ ] The `audit:read` platform permission (searches are additionally
-      filtered to your binding's scope). Retention and deletion actions need
+      filtered to your binding's scope). Verifying the hash chain needs an
+      `audit:read` binding with no scope. Retention and deletion actions need
       `recording:delete`.
 - [ ] A bearer token in `$TOKEN` ([Authentication](authentication.md)).
 
@@ -125,39 +127,187 @@ events additionally carry before/after snapshots in their `detail` field.
 The stream is append-only (enforced by a database trigger) and hash-chained:
 each event's `record_hash` covers the previous event's `record_hash` plus its
 own canonical content, serialized under an advisory lock so concurrent writers
-cannot fork the chain. Mutating, removing, or reordering any row breaks the
-chain. Recordings carry their own chain. See
+cannot fork the chain. Altering a row, removing one from the middle, or
+reordering rows breaks the chain. Each event is also stamped no earlier than
+the one before it, so `occurred_at` never decreases along the chain;
+[Monitoring](../operations/monitoring.md#audit-clock-skew) covers the clock
+requirement that sets. Recordings carry their own chain. See
 [Session recording](session-recording.md). WORM storage plus these chains is
 the baseline tamper evidence; the externally-anchored Merkle root is
 deliberately deferred (see the [trust model](../security/trust-model.md)).
 
-The check you can run is a linkage walk: each row's `prev_hash` against the
-previous row's `record_hash`, in `seq` order. It is available as SQL or over
-the API, and
-[Disaster recovery](../operations/disaster-recovery.md#the-audit-hash-chain)
-carries the query. Three limits belong in any control narrative you write from
-it:
-
-- It verifies linkage and ordering, not content. Recomputing `record_hash`
-  would mean reproducing the Control Plane's canonical event encoding byte for
-  byte, which is not part of the published contract, and a platform
-  recomputing its own hashes proves nothing against a compromised platform.
-  Your off-box SIEM copy is what covers that, which is why it is a production
-  precondition rather than a nicety.
-- `GET /v1/audit-events` returns `seq`, `prevHash` and `recordHash` only to a
-  caller whose `audit:read` binding is unscoped. Search results are
-  scope-filtered, and a walk over a filtered view reads clean even when the
-  rows it could not see contain the break, so a scoped reader is given no
-  fields rather than a verification that does not verify.
-- The oldest surviving row is skipped. Retention drops whole monthly
-  partitions, so after any prune that row's `prev_hash` points at a row that
-  no longer exists. Expected, not a finding.
-
 For depth beyond the platform's own controls: ship events off-box as they
-commit (next section), and in the agent connectivity model the node's own
-`sshd` log, which the platform cannot write to, records every accepted
-session certificate's key id (`session_id + identity`), giving you a
-tamper-independent cross-check by session id.
+commit ([Ship to your SIEM](#ship-to-your-siem)), keep checkpoints off the
+platform ([below](#keep-checkpoints-off-the-platform)), and in the agent
+connectivity model the node's own `sshd` log, which the platform cannot write
+to, records every accepted session certificate's key id
+(`session_id + identity`), giving you a tamper-independent cross-check by
+session id.
+
+### Verify the chain
+
+`GET /v1/audit-chain/verification` has the Control Plane walk the chain in
+`seq` order and recompute every row's `record_hash` from its content. A row
+verifies when it recomputes to its own `record_hash`, its `prev_hash` is the
+previous row's `record_hash`, and its `occurred_at` is no earlier than the
+previous row's. No row is skipped: a row without a hash is a failure. This is
+the content check you cannot make yourself, because the canonical encoding the
+hash covers is the Control Plane's own and is not part of the published
+contract.
+
+It needs an `audit:read` binding with no scope. A scoped reader gets `403`,
+because a walk reveals rows and sequence numbers a scoped reader may not see.
+
+```bash
+curl -s https://cp.example.com/v1/audit-chain/verification \
+  -H "Authorization: Bearer $TOKEN"
+```
+
+Without parameters, the walk starts at the oldest retained row and checks
+that start. Three optional query parameters change what it walks:
+
+| Parameter | Effect |
+|---|---|
+| `fromSeq` | Start at the first row whose `seq` is at least this (minimum `1`). Without `recordHash`, that row's `prevHash` is taken as given. |
+| `recordHash` | A checkpoint: the `recordHash` you recorded earlier for the row at `fromSeq`, as 64 lowercase hex digits. That row must have exactly this `seq` and recompute to this hash. Requires `fromSeq`. |
+| `maxRows` | The most rows one call walks: `1` to `50000`, default `10000`. |
+
+A `recordHash` without `fromSeq`, a malformed `recordHash`, or a `fromSeq` or
+`maxRows` out of range is a `400`.
+
+The response describes one page of the walk:
+
+| Field | Meaning |
+|---|---|
+| `valid` | The start of the walk checked out and every row it reached verified. A broken chain is a `200` with `valid: false`, not an error. |
+| `complete` | The walk reached the newest row as of this read. `false` when it stopped at `maxRows` or at a failure. |
+| `rowsVerified` | How many rows verified, counting from the first. |
+| `anchor` | How the start of the walk was checked (next table). |
+| `first` | The row the walk started at: `auditEventId`, `seq`, `occurredAt`, `prevHash` and `recordHash`. Absent when the walk reached no row. |
+| `head` | The last row that verified, with the same fields. Absent when none verified. |
+| `failure` | Present only when `valid` is `false`: the `reason`, and the `auditEventId` and `seq` of the row the walk stopped at. Rows after it were not checked. |
+
+| `anchor` | The first row walked | When |
+|---|---|---|
+| `genesis` | is the first row ever written: its `prevHash` is 64 zeroes | no `fromSeq`, and nothing was ever pruned |
+| `prune_boundary` | is the oldest row the newest `audit.prune` row left ([How a prune is recorded](#how-a-prune-is-recorded)) | no `fromSeq`, after a prune |
+| `checkpoint` | has the `seq` you gave and recomputed to your `recordHash` | `fromSeq` and `recordHash` |
+| `none` | had its `prevHash` taken as given | `fromSeq` alone |
+
+When `complete` is `false` and `valid` is `true`, walk the next page from this
+page's head. Consecutive pages share their boundary row, so a run of pages is
+one walk:
+
+```bash
+# HEAD_SEQ and HEAD_HASH are head.seq and head.recordHash from the previous page.
+curl -s -G https://cp.example.com/v1/audit-chain/verification \
+  -H "Authorization: Bearer $TOKEN" \
+  --data-urlencode "fromSeq=$HEAD_SEQ" \
+  --data-urlencode "recordHash=$HEAD_HASH"
+```
+
+One verification runs at a time on each Control Plane replica. A call that
+reaches a replica while one is running there is a `429`: retry it later. The
+limit is per replica, not per cluster.
+
+Every walk is audited as `audit.verify`, with outcome `success` when it
+verified and `failure` when it found a break, and the range walked and its
+result in the detail ([Audit events](../reference/audit-events.md#audit-access)).
+
+When `valid` is `false`, `failure.reason` says what broke:
+
+| `reason` | What it means |
+|---|---|
+| `record_hash_mismatch` | The row's content does not recompute to its `recordHash`: the row was altered. |
+| `prev_hash_mismatch` | The row's `prevHash` is not the previous row's `recordHash`: a row between them was removed, or the order changed. |
+| `occurred_at_decreasing` | The row's `occurredAt` is earlier than the previous row's. The Control Plane never writes that, so the row was appended or altered outside it. |
+| `seq_not_increasing` | Two rows share a `seq`, or are out of order. |
+| `unchained_row` | The row has no `prevHash` or no `recordHash`. |
+| `checkpoint_mismatch` | The row at `fromSeq` does not recompute to the `recordHash` you gave. |
+| `checkpoint_not_found` | No row has `seq` equal to `fromSeq`. |
+| `prune_boundary_mismatch` | The oldest retained row is not the boundary the newest `audit.prune` row recorded or, with no prune, not the first row ever written: rows were removed from the start of the chain by something other than a prune. |
+
+`GET /v1/audit-events` also returns `seq`, `prevHash` and `recordHash`, for a
+linkage walk you run yourself, outside the Control Plane:
+[Disaster recovery](../operations/disaster-recovery.md#the-audit-hash-chain)
+carries it as SQL. That walk checks linkage and order, not content. The fields
+go only to a caller whose `audit:read` binding is unscoped. Search results are
+scope-filtered, and a walk over a filtered view reads clean even when the rows
+it could not see contain the break, so a scoped reader is given no fields
+rather than a verification that does not verify.
+
+### How a prune is recorded
+
+Retention drops whole monthly partitions, so after a prune the oldest retained
+row's `prev_hash` names a row that no longer exists. The prune writes that cut
+into the chain, so a verification can tell it from a cut made any other way.
+
+Audit partitions are dropped by `runtime.audit_prune_before(cutoff)`, which
+runs as the table owner and which the runtime database role cannot execute.
+[Capacity planning](../operations/capacity-planning.md#retention-drop-versus-delete)
+has the call. The function:
+
+- refuses a cutoff inside the configured audit retention window
+  (`auditRetentionDays`), so a prune cannot reach events your policy keeps;
+- refuses while the default partition holds an event older than the cutoff,
+  because that event would survive the drop of its month and cut the chain
+  mid-run;
+- drops every monthly partition that lies entirely before the cutoff;
+- when it dropped at least one, appends one chained `audit.prune` event under
+  the same lock as every other append. Its detail names the partitions it
+  dropped and the oldest row it left: `boundary_seq`, `boundary_prev_hash` and
+  `boundary_record_hash`. When no older row is left, the three are empty and
+  the `audit.prune` event is itself the oldest row.
+
+A walk from the oldest row checks it against the newest `audit.prune` event's
+boundary (`anchor` `prune_boundary`) or, when nothing was ever pruned, checks
+that it is the first row ever written (`genesis`). Rows removed from the start
+of the chain any other way, a partition dropped by hand included, fail as
+`prune_boundary_mismatch`.
+
+Two database guards keep that record honest. A trigger refuses an
+`audit.prune` row from every role but the table owner, so the runtime
+credential cannot forge a prune to explain a cut. And the database refuses a
+shorter audit retention window from every role but its owner, so the same
+credential cannot lower the floor a prune respects
+([Data model](../reference/data-model.md#invariants-triggers-and-constraints)).
+
+### Keep checkpoints off the platform
+
+The chain verifies against itself, which leaves three things it cannot show:
+
+- A truncated tail. A chain whose newest rows were removed is still a valid
+  chain.
+- Rows written with the runtime database credential. The hash is not keyed, so
+  whoever holds the Control Plane's runtime credential can append rows that
+  chain correctly, and a walk cannot tell them from the Control Plane's own;
+  only a backdated one fails (`occurred_at_decreasing`). That credential cannot
+  alter, remove or reorder a row already written, but nothing in the chain
+  says which rows the Control Plane wrote.
+- A rewrite by the database owner, who can rewrite the chain from any point
+  on so that it verifies again.
+
+So the chain proves order and integrity only as far as something it cannot
+rewrite: a checkpoint you keep where the platform cannot write. Record two
+kinds:
+
+- At a regular interval, the newest row's `seq` and `recordHash`: the `head`
+  of a walk that came back `valid` and `complete`.
+- After each prune, the boundary of the new `audit.prune` event
+  (`boundary_seq`, `boundary_prev_hash` and `boundary_record_hash`), from
+  `GET /v1/audit-events` with `action=audit.prune`. The database function
+  writes that event itself, so it never passes through the forwarder and is
+  not in your SIEM copy.
+
+To check a checkpoint, start a walk at it with `fromSeq` and `recordHash`. If
+the chain was rewritten from an earlier point, or cut back past the
+checkpoint, the row at that `seq` is gone (`checkpoint_not_found`) or no longer
+has the hash you recorded (`checkpoint_mismatch`).
+
+Past your newest checkpoint, and for rows appended with the runtime
+credential, your SIEM copy is the evidence. A row written straight into the
+database never passes through the forwarder, so it is in the database and not
+in your SIEM.
 
 ## Ship to your SIEM
 
@@ -177,9 +327,11 @@ second implementation, so a deployment can substitute backends without
 touching call sites.
 
 > **Warning:** off-box forwarding to an independent SIEM is a production
-> precondition, not an optional nicety. It is your tail-truncation
-> resistance if a privileged party ever attacks the primary store. See
-> [Production hardening](../security/hardening.md).
+> precondition, not an optional nicety. The chain cannot show a truncated
+> tail, or tell the Control Plane's events from rows appended with its runtime
+> database credential ([Keep checkpoints off the platform](#keep-checkpoints-off-the-platform)).
+> Your SIEM copy can, and it is what you have left if a privileged party ever
+> attacks the primary store. See [Production hardening](../security/hardening.md).
 
 ## Retention and legal hold
 
@@ -220,7 +372,8 @@ occupy the window you are paying to keep.
 Keep both at or above 12 months for PCI/SOC 2/ISO-style regimes. Either
 value can be raised or left alone; lowering one is a `422` at every
 permission level, because shortening the audit window drops partitions that
-would otherwise have been kept. The ceiling is 36525 days, so that a typo
+would otherwise have been kept. The database refuses a shorter window too,
+from every role but its owner. The ceiling is 36525 days, so that a typo
 cannot ratchet retention somewhere the API can never bring it back from.
 Deliberately weakening retention is a database-owner operation, not an API
 call; the statement is in
@@ -263,7 +416,9 @@ Audit events land in monthly range partitions that the Control Plane
 provisions ahead automatically. Reclaiming expired partitions is
 deliberately not something the restricted runtime database role can do.
 Dropping audit data is a DBA-level action outside the application's own
-reach, which is exactly where you want that power during a compromise.
+reach, which is exactly where you want that power during a compromise. Each
+drop is recorded in the chain itself: see
+[How a prune is recorded](#how-a-prune-is-recorded).
 
 ## Governance delete: the erasure escape hatch
 

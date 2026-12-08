@@ -98,7 +98,12 @@ proves, which is why off-box forwarding is a
 [production precondition](../security/hardening.md) rather than a nicety.
 Your SIEM copy is the only surviving record of the missing tail: every
 forwarded event carries its chain hashes, so any event whose `record_hash` is
-in the SIEM and not in the restored database is one you lost.
+in the SIEM and not in the restored database is one you lost. A
+[checkpoint](../admin-guides/audit.md#keep-checkpoints-off-the-platform) you
+recorded after the snapshot was taken can name a row the restore lost, and a
+walk from such a checkpoint fails as `checkpoint_not_found` or
+`checkpoint_mismatch`. That is the restore's discontinuity, not tampering:
+verify from the head you recorded at step 3 instead.
 
 > **Warning:** if the pre-restore database ever accepts another write, you
 > get two chains that both extend from the same head, both verify, and
@@ -117,8 +122,9 @@ ERROR:  runtime.audit_event is append-only: UPDATE is not permitted
 CONTEXT:  PL/pgSQL function runtime.audit_event_immutable() line 2 at RAISE
 ```
 
-To check the restored stream, verify that each row's `prev_hash` matches the
-previous row's `record_hash` in `seq` order. Zero rows is a clean result:
+Before any Control Plane is up, check the restored stream's linkage in SQL:
+each row's `prev_hash` must match the previous row's `record_hash` in `seq`
+order. Zero rows is a clean result:
 
 ```bash
 psql "$CP_DSN" -c "WITH chain AS (
@@ -138,23 +144,34 @@ psql "$CP_DSN" -c "WITH chain AS (
 (0 rows)
 ```
 
-The same check runs over the API. `GET /v1/audit-events` exposes `seq`,
-`prevHash` and `recordHash` to a caller whose `audit:read` binding is
-unscoped, which is the linkage walk in another form. It has to be unscoped:
-audit search filters to the caller's binding, and a walk over a filtered view
-reads clean even when the rows it could not see contain the break. The SQL
-above is here because a restore already has you at a `psql` prompt from the
-previous step, not because the API cannot answer.
+The SQL checks linkage and order only. It skips the oldest row, which has no
+retained predecessor to match, and it cannot recompute
+`record_hash`: the canonical event encoding the hash covers is the Control
+Plane's own and not part of the published contract. It is here because it
+runs before any Control Plane starts. Once one is up, have it recompute the
+chain as well, from the oldest row and from the head you recorded at step 3.
+Both walks need an `audit:read` binding with no scope; follow `head` from page
+to page as described in
+[Audit](../admin-guides/audit.md#verify-the-chain):
 
-Two limits on the check, in either form, both deliberate. It verifies linkage
-and ordering over the rows you still have, and does not recompute the record
-hashes. Recomputing means reproducing the Control Plane's canonical event
-encoding byte for byte, which is not part of the published contract, and a
-platform recomputing its own hashes would prove nothing against a compromised
-platform in any case. That is what the off-box SIEM copy is for. The check
-also skips the oldest surviving row, because retention drops whole monthly
-partitions, so after any prune the oldest row's `prev_hash` points at a row
-that no longer exists. That is expected rather than a defect.
+```bash
+# The whole retained chain, from its oldest row:
+curl -s https://cp.example.com/v1/audit-chain/verification \
+  -H "Authorization: Bearer $TOKEN"
+
+# From the head you recorded at step 3:
+curl -s -G https://cp.example.com/v1/audit-chain/verification \
+  -H "Authorization: Bearer $TOKEN" \
+  --data-urlencode "fromSeq=8412" \
+  --data-urlencode "recordHash=9f2c1ab7e4d05836c7a1f0be2d47915c3e8a6b04df21c95870ae3fbb1d6c4082"
+```
+
+The walk from the oldest row checks that row against the boundary the newest
+`audit.prune` event recorded, or against the first row ever written when
+nothing was pruned, so a restore on its own does not make it fail. No walk can
+show the tail the restore lost, or tell the Control Plane's rows from rows
+appended with its runtime database credential. Your SIEM copy and your off-platform checkpoints
+cover those ([Audit](../admin-guides/audit.md#keep-checkpoints-off-the-platform)).
 
 ### Session leases
 
