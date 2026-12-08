@@ -90,14 +90,17 @@ curl -s -X POST http://127.0.0.1:8080/v1/pins \
 ```
 
 Create a JIT policy that makes quickstart nodes requestable, with a
-one-level approval chain satisfied by the admin identity:
+one-level approval chain satisfied by the admin identity. The admin token
+belongs to the `quickstart-admin` service account, whose principal is
+`sa:quickstart-admin`, and an approval level names the approver's principal
+exactly:
 
 ```bash
 curl -s -X POST http://127.0.0.1:8080/v1/jit-policies \
   -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
   -d '{"name":"quickstart-jit","targetSelector":{"env":{"op":"eq","value":"quickstart"}},
        "capabilities":["shell","exec"],"maxTtlSeconds":900,
-       "approvalChain":[{"kind":"email","value":"quickstart-admin"}]}' | jq '{name, maxTtlSeconds}'
+       "approvalChain":[{"kind":"email","value":"sa:quickstart-admin"}]}' | jq '{name, maxTtlSeconds}'
 ```
 
 Bob can authenticate, but authentication is not access. No rule covers him:

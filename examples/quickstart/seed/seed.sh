@@ -116,8 +116,8 @@ psql_q "UPDATE config.operator_settings
             default_worm_mode = 'compliance'
         WHERE singleton = true AND recording_customer_public_key IS NULL" >/dev/null
 
-# The Gateway image runs as uid 65532 (distroless nonroot); give it its data dir
-# and read access to its config + trust anchor.
+# The quickstart Gateway image runs as uid 65532 (gateway.Dockerfile), like the
+# product image; give it its data dir and read access to its config + trust anchors.
 chown -R 65532:65532 /gw-data
 chmod 644 "$STATE/ca.pem" "$STATE/session_ca.pub" "$STATE/host_ca.pub" "$STATE/gateway.json"
 
