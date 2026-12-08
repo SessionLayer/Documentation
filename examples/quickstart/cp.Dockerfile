@@ -5,7 +5,7 @@
 # forces them to agree: the release workflow names the SBOM from the tag and
 # the jar from the pom, so an unbumped pom would silently ship a filename
 # that disagrees with the tag.
-FROM alpine:3.21@sha256:48b0309ca019d89d40f670aa1bc06e426dc0931948452e8491e3d65087abc07d AS fetch
+FROM alpine:3.25@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc AS fetch
 ARG CP_TAG=0.0.2
 ARG CP_JAR_VERSION=0.0.2
 ARG CP_REPO=SessionLayer/ControlPlane
