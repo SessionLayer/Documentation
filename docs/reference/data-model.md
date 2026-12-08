@@ -483,18 +483,24 @@ placeholder `${cpRuntimePassword}`. R2DBC connects as `cp_runtime`; Flyway migra
 | `USAGE` | schemas `config` and `runtime` |
 | `SELECT, INSERT, UPDATE, DELETE` | every `config` table but `operator_settings`, and every `runtime` table not listed below |
 | `SELECT, INSERT, UPDATE` | `config.operator_settings`; `session_signing_token`, `recording_token`, `breakglass_token`, `breakglass_offline_code`, `gateway_enrollment_token` |
-| `SELECT, INSERT` | `runtime.audit_event` (parent and every partition) and `runtime.ca_key_material` |
+| `SELECT, INSERT, DELETE` | `runtime.pin_token` |
+| `SELECT, INSERT` | `runtime.audit_event` (parent and every partition), `runtime.ca_key_material` and `runtime.ca_key_claim` |
 | `SELECT, USAGE` | sequence `runtime.audit_event_seq_seq` |
 | `EXECUTE` | `audit_ensure_partition`, `audit_ensure_partitions`, `is_ip_or_cidr`, `recording_prunable` |
 | `SELECT` | `public.flyway_schema_history`, when it exists |
 
-There is no CREATE, no ownership, no ALTER, no DROP and no DISABLE TRIGGER. Four withholdings are
+There is no CREATE, no ownership, no ALTER, no DROP and no DISABLE TRIGGER. Five withholdings are
 load-bearing:
 
 - No DELETE on the single-use token tables. A row is consumed by UPDATE only, so a consumed token
-  cannot be made to look unused.
+  cannot be made to look unused. `runtime.pin_token` works the other way round, with no UPDATE: an
+  auto-pin token is consumed by a DELETE on the first Authorize that presents it, so a replay finds
+  nothing.
 - No UPDATE or DELETE on `runtime.ca_key_material`. Key material is written once and never rewritten
   by the application.
+- No UPDATE or DELETE on `runtime.ca_key_claim`. A claim records which CA kind first adopted a key or
+  a key container, and outlives the CA, so a key retired from one kind can never be adopted for
+  another.
 - No EXECUTE on `audit_prune_before`. Dropping audit partitions stays an owner-level action outside
   the application's reach.
 - No DELETE on `config.operator_settings`. The application never deletes the singleton, and without
@@ -519,6 +525,9 @@ functions always includes `PUBLIC EXECUTE`, and so silently does nothing.
 | `policy_epoch_monotonic` (`config.enforce_policy_epoch_monotonic()`) | `config.policy_epoch`, BEFORE UPDATE, per row | The epoch must not decrease. |
 | `recording_ref_write_once` (`runtime.enforce_recording_ref_write_once()`) | BEFORE UPDATE, per row | `session_id`, `object_key` and `encryption_key_ref` never change; `hash_chain_head`, `content_digest` and `object_version_id` are immutable once non-NULL. `worm_mode` and `size_bytes` stay mutable. |
 | `ca_key_material_write_once` (`runtime.enforce_ca_key_material_write_once()`) | BEFORE UPDATE, per row | `ca_config_id`, `wrapped_key`, `iv`, `public_key`, `ca_certificate` and `key_location` never change. |
+| `ca_key_claim_no_update_delete` (`runtime.ca_key_claim_immutable()`) | `runtime.ca_key_claim`, BEFORE DELETE OR UPDATE, per row | Raises: the table is write-once. |
+| `ca_key_claim_no_truncate` (same function) | `runtime.ca_key_claim`, BEFORE TRUNCATE, per statement | Raises: the table is write-once. |
+| `ca_config_keep_active` (`config.ca_config_keep_active()`) | `config.ca_config`, BEFORE DELETE, per row | Refuses deleting the `active` CA row of a kind, so a kind always keeps a signer, whatever the caller checked first. |
 
 The append-only trigger stops the honest, ORM and normal-DML paths. It does not stop a role that owns
 the table or is a superuser, which is what the `cp_runtime` grants close: INSERT and SELECT only,

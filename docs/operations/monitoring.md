@@ -37,7 +37,7 @@ Both product repositories ship ready-to-use observability assets:
 
 | Asset | Where (repo path) | What it does |
 |---|---|---|
-| CP SLO alert rules | `ControlPlane/deploy/observability/prometheus-slo-rules.yaml` | pages on both SLO breaches (`SessionEstablishmentP95SloBreach`, `CaSignerAvailabilitySloBreach`), cert-sign latency (`CertSignP95SloBreach`), CA-signer fail-closed spikes (`CaSignerFailClosedSpike`), Authorize error rate over 10% (`SessionEstablishmentErrorSpike`), no traffic (`NoAuthorizeTraffic`), and every security alert, a break-glass authentication or an Agent clone detection (`SecurityAlertRaised`); warns when a replica's clock is more than a second behind the audit chain (`AuditClockSkew`, [below](#audit-clock-skew)) |
+| CP SLO alert rules | `ControlPlane/deploy/observability/prometheus-slo-rules.yaml` | pages on both SLO breaches (`SessionEstablishmentP95SloBreach`, `CaSignerAvailabilitySloBreach`), cert-sign latency (`CertSignP95SloBreach`), CA-signer fail-closed spikes (`CaSignerFailClosedSpike`), Authorize error rate over 10% (`SessionEstablishmentErrorSpike`), no traffic (`NoAuthorizeTraffic`), and every security alert, a break-glass authentication, a break-glass key used without its PIN or touch, or an Agent clone detection (`SecurityAlertRaised`); warns when a replica's clock is more than a second behind the audit chain (`AuditClockSkew`, [below](#audit-clock-skew)) |
 | Grafana dashboard | `ControlPlane/deploy/observability/grafana-slo-dashboard.json` | RED for establishment and CA signer, Gateway session rate/error-ratio and host-verify failures, and the R2DBC pool saturation panel |
 | Span-metrics collector config | `Gateway/deploy/observability/otel-collector-spanmetrics.yaml` | turns Gateway/Agent spans into `calls_total` and `duration_milliseconds_bucket` Prometheus series |
 | Gateway RED alert rules | `Gateway/deploy/observability/prometheus-gateway-red-rules.yaml` | session error ratio (`GatewaySessionErrorRatioHigh`), host-verify failure spike (`GatewayHostVerifyFailureSpike`), node-connect p95 (`GatewayNodeConnectP95High`), dial-back errors (`AgentDialBackErrorSpike`), and no traffic (`GatewayNoSessionTraffic`) |
@@ -87,7 +87,12 @@ The shipped `SecurityAlertRaised` rule pages on it from the Control Plane's
 counts before any alert sink runs, so a failed webhook still leaves the page.
 Your log pipeline or [SIEM forward](../admin-guides/audit.md) is the second
 path: a break-glass use at 3am should wake a human even when it is
-legitimate.
+legitimate. The same rule pages on
+`sessionlayer_security_alerts_total{kind="breakglass_unverified"}`: a
+registered break-glass key signed without its PIN or its touch and was
+refused. Treat the authenticator as stolen until its holder confirms
+otherwise; the `breakglass.resolve` row with outcome `denied` names the
+credential ([Break-glass access](../admin-guides/break-glass.md)).
 
 Fail-closed fast burn: the shipped `CaSignerFailClosedSpike` rule pages
 within minutes when real sign requests start failing closed. A total signer
@@ -129,7 +134,8 @@ runs backwards along the
 is behind therefore writes its events with the newest event's time instead of
 its own, and they are off by the skew.
 
-Each such event is counted in `sessionlayer_audit_append_clock_behind_total`,
+Each such append, one event or one batch written together, is counted once in
+`sessionlayer_audit_append_clock_behind_total`,
 labelled `over_threshold="true"` when the clock was more than one second
 behind and `"false"` otherwise. Both series start at zero. The shipped
 `AuditClockSkew` rule (group `sessionlayer-cp-audit` in

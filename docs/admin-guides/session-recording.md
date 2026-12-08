@@ -65,9 +65,30 @@ A restarted Gateway uploads none of the spool files the crashed process left.
 It moves them into `<spool_dir>/quarantine/`, and nothing clears that
 directory on its own. Each file holds its recording up to the last timer flush
 before the crash, sealed under the customer recording key, and ends without
-the final frame. The offline decrypt tool reports such a file INCOMPLETE (exit
-status `4`) and does not release its content. Delete the files once your
-retention policy allows. While they hold more than
+the final frame, so the offline decrypt tool reads it as an incomplete object.
+Recover what it holds with the tool's `--forensic` flag and the customer
+recording private key it was sealed under. Repeat `--key` to give the current
+and the retired keys, and the file's `kid` selects one:
+
+```bash
+slrec-venv/bin/python examples/quickstart/tools/decrypt_slrec.py \
+  --key customer-recording-key.pem --forensic \
+  <spool_dir>/quarantine/slrec2-<id>.spool > recovered.cast
+```
+
+Only the verified prefix is released: the frames that decrypted and verified,
+in order, up to the last complete asciicast record. The bytes of a cut frame
+are never decrypted, and a partial record at the end is withheld. The verdicts
+on standard error label the result `INCOMPLETE`, and a `forensic:` line counts
+the verified payload bytes written and withheld. The output is not
+authenticated against the Control Plane's record of the recording: the verdict
+also says `NOT AUTHENTICATED`, unless its authenticity line reads `ANCHORED`.
+The tool exits with status `9`, never `0`. Without `--forensic` it still
+refuses the file with exit status `4` and writes nothing. See
+[Recover an incomplete recording](#recover-an-incomplete-recording).
+
+Delete the files once they are recovered and your retention policy allows.
+While they hold more than
 `ssh.recorder.spool_quarantine_bytes` (by default the whole
 `spool_capacity_bytes`), the Gateway admits no recorded session and logs a
 `recording_spool_exhausted` alert with `what=quarantine_full`.
@@ -375,7 +396,9 @@ the header, every frame, and the final frame, which carries the recording's
 status, length and hash-chain head. Last, it checks that the record's
 `status`, `hashChainHead` and `kid`, and the recording ID inside the payload,
 agree with the object. It writes the recording only when the object is
-complete or truncated and nothing contradicts the record.
+complete or truncated and nothing contradicts the record. With `--forensic` it
+also writes the verified prefix of an incomplete object that does not
+contradict the record.
 
 | Exit status | Outcome |
 | --- | --- |
@@ -383,8 +406,8 @@ complete or truncated and nothing contradicts the record.
 | `2` | Complete, not authenticated: no record, or a record without `contentDigest`. |
 | `3` | Truncated and authenticated: capture stopped before the session ended, and the recording covers its start. |
 | `8` | Truncated, not authenticated. |
-| `4` | Incomplete: the object ends without its final frame, so it was cut short after it was written. Nothing is written. |
-| `9` | Incomplete, and `--forensic` wrote the verified part. Never a success. |
+| `4` | Incomplete: the object ends without its final frame, so it was cut short after it was written. Nothing is written. A quarantined spool file is one. |
+| `9` | Incomplete, and `--forensic` wrote the verified prefix, up to the last complete record, labelled `INCOMPLETE`. Never a success. |
 | `5` | The object does not match the record. It is not the recording that was finalized. |
 | `6` | Unsupported format, algorithm or flags. An `SLREC1` object is the pre-1.0 format. |
 | `7` | None of the keys given has the object's `kid`. |
@@ -434,6 +457,13 @@ Plane holds no digest for the object, and anyone with the customer public key
 could build an incomplete object. Treat the output as evidence of what the
 Gateway had captured, not as the recording. The tool exits `9`, so a script
 cannot take it for a success.
+
+The Gateway's `recording_spool_quarantined` log line names `decrypt_recording`,
+the Gateway repository's own reader, built with
+`cargo build -p gateway-core --example decrypt_recording`. It takes the same
+`--forensic` flag and the customer key as PKCS#8 DER, prints
+`FORENSIC=INCOMPLETE (...)` and `FORENSIC_BYTES=` lines before the verified
+prefix, and also exits `9`. `decrypt_slrec.py` is the tool this page documents.
 
 Nothing deletes the quarantine. Recover each file, then delete it with its
 `.meta` file. While the quarantine holds more than the Gateway's

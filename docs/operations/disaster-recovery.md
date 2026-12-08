@@ -47,9 +47,8 @@ restoring the authority, not the data path.
    the minimum (`REVOKE CONNECT ON DATABASE sessionlayer FROM PUBLIC,
    cp_runtime;` then `ALTER DATABASE sessionlayer CONNECTION LIMIT 0;`);
    destroying the instance once you have the backup you need is better. Do not
-   rely on "nothing is pointed at it". The hash-chain warning below is why this
-   one is unforgiving. This matters more than usual
-   here, for the reason in [The audit hash chain](#the-audit-hash-chain).
+   rely on "nothing is pointed at it". This matters more than usual here, for
+   the reason in [The audit hash chain](#the-audit-hash-chain).
 2. Restore the snapshot by whatever mechanism produced it: `pg_restore`, a
    point-in-time recovery target, or a storage snapshot.
 3. Record the restored audit-chain head before any Control Plane starts.
