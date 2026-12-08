@@ -38,7 +38,7 @@ The mutually-authenticated TLS 1.3 gRPC plane the Gateways and Agents talk to.
 | `sessionlayer.mtls.enrollment-token-ttl` | duration | `PT10M` | FROZEN | TTL of the single-use Gateway enrollment token, when `POST /v1/gateway-enrollment-tokens` omits `ttlSeconds`. |
 | `sessionlayer.mtls.enrollment-token-max-ttl` | duration | `PT1H` | FROZEN | Ceiling on an operator-supplied `ttlSeconds`. A longer request is clamped to this, not rejected. |
 | `sessionlayer.mtls.session-signing-token-ttl` | duration | `PT120S` | FROZEN | TTL of the single-use session-signing token minted on allow. |
-| `sessionlayer.mtls.host-cert-ttl` | duration | `PT1H` | FROZEN | TTL of the Gateway's outer SSH host certificate (ProxyJump mode); the Gateway re-fetches before expiry. A host CA rotation's drain waits this long after the promote, plus `sessionlayer.ca.sign-timeout`. |
+| `sessionlayer.mtls.host-cert-ttl` | duration | `PT1H` | FROZEN | TTL of the Gateway's outer SSH host certificate for one ProxyJump hop. A host CA rotation's drain waits this long after the promote, plus `sessionlayer.ca.sign-timeout`. |
 | `sessionlayer.mtls.cert-backdate` | duration | `PT2M` | FROZEN | Backdates issued certificates' not-before for clock skew. |
 | `sessionlayer.mtls.rpc-timeout` | duration | `PT15S` | FROZEN | Server-side deadline on every mTLS RPC handler: a hung database surfaces as `DEADLINE_EXCEEDED`, not a hung call. |
 
@@ -59,6 +59,23 @@ The mutually-authenticated TLS 1.3 gRPC plane the Gateways and Agents talk to.
 | `sessionlayer.mtls.server.max-connection-age-grace` | duration | `PT30S` | FROZEN | Grace for in-flight RPCs when a connection ages out. |
 | `sessionlayer.mtls.server.max-connection-idle` | duration | `PT5M` | FROZEN | Closes a connection idle this long. |
 | `sessionlayer.mtls.server.drain-timeout` | duration | `PT10S` | FROZEN | Drain deadline on shutdown before a forced close. |
+
+## ProxyJump host certificates (`sessionlayer.proxy-jump.*`)
+
+ProxyJump is EXPERIMENTAL in 1.0 (see [Known limitations](../known-limitations.md)). The Control
+Plane signs the Gateway's host certificate for a hop only against a hop decision: an `Authorize`
+that asks whether the identity may reach the node at all, made by the same Gateway moments before.
+The decision is used once, inside a short window, and opens no session. The certificate certifies
+the node's registered name and `<name>.<suffix>` for each suffix below, and nothing the Gateway
+asks for.
+
+| Key | Type | Default | Class | Effect |
+|---|---|---|---|---|
+| `sessionlayer.proxy-jump.host-cert-dns-suffixes` | list of DNS names | empty | EXPERIMENTAL | The suffixes clients dial nodes under, such as `ssh.corp.example` for `web-01.ssh.corp.example`. Lowercase, no leading dot or wildcard, at most 16. A name under any other suffix is never certified, so the client refuses the hop. |
+| `sessionlayer.proxy-jump.hop-window` | duration | `PT10S` | EXPERIMENTAL | How long an allowed hop decision can be used for its one host certificate. Between 1 second and 1 minute. |
+
+A hop decision is written to the decision log as an `authz.decision` event with
+`purpose: proxy_jump_hop`, and every host certificate as `gateway.host_cert.sign`, with the hop's id.
 
 ## Agent join (`sessionlayer.agent-join.*`)
 
