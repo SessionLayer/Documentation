@@ -92,6 +92,25 @@ jobs:
         with:
           tool: protoc
 
+      # mvnw makes one download attempt for the Maven distribution, so a single
+      # failed fetch from Maven Central would fail the run. Fetch it first, with
+      # retries. No cache, for the reason the job comment gives.
+      - name: Fetch the Maven distribution
+        if: env.ARTIFACTS == 'source'
+        working-directory: ControlPlane
+        run: |
+          for attempt in 1 2 3 4 5; do
+            if ./mvnw -B -ntp --version >/dev/null; then
+              break
+            fi
+            if [ "$attempt" -eq 5 ]; then
+              echo "::error::the Maven distribution could not be fetched after 5 attempts"
+              exit 1
+            fi
+            echo "::warning::fetching the Maven distribution failed (attempt $attempt of 5); retrying"
+            sleep $((attempt * 15))
+          done
+
       - name: Build the Control Plane jar
         if: env.ARTIFACTS == 'source'
         working-directory: ControlPlane
