@@ -180,7 +180,7 @@ The response describes one page of the walk:
 | Field | Meaning |
 |---|---|
 | `valid` | The start of the walk checked out and every row it reached verified. A broken chain is a `200` with `valid: false`, not an error. |
-| `complete` | The walk reached the newest row as of this read. `false` when it stopped at `maxRows` or at a failure. |
+| `complete` | The walk reached the newest row as of this read. `false` when it stopped at `maxRows`, at a failure, or because the page had used 80% of the request deadline (`sessionlayer.web.request-timeout`); a page always verifies at least two rows, so the next one gets further. |
 | `rowsVerified` | How many rows verified, counting from the first. |
 | `anchor` | How the start of the walk was checked (next table). |
 | `first` | The row the walk started at: `auditEventId`, `seq`, `occurredAt`, `prevHash` and `recordHash`. Absent when the walk reached no row. |
