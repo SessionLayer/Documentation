@@ -596,6 +596,11 @@ curl -s http://localhost:8080/v1/version
 curl -s http://localhost:8080/actuator/health/readiness
 ```
 
+`/v1/healthz` is liveness only: it answers `{"status":"pass"}` whenever the
+process serves requests, and checks neither the database nor the gRPC
+listener. Readiness, the one to gate traffic on, is
+`/actuator/health/readiness`.
+
 ```text
 {"status":"pass"}
 {"component":"SessionLayer Control Plane","version":"1.0.0-alpha.1","protocols":{"controlPlaneGatewayGrpc":{"min":"1.1","max":"1.1"},"agentGatewayWire":{"min":"1.0","max":"1.0"}}}
