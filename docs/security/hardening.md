@@ -433,7 +433,7 @@ procedure: [Break-glass access](../admin-guides/break-glass.md).
 Verify it with a drill. `GET /v1/breakglass/credentials` cannot tell you how a
 key was generated: the public key carries no flags. A break-glass login with
 each registered key can, because a key without user verification is refused
-and the Gateway logs `reason=breakglass_user_verification_missing`. On a fleet
+and the Gateway logs `reason=sk_user_verification_absent`. On a fleet
 you inherited, drill every credential. Revoke and re-provision any that is
 refused.
 
