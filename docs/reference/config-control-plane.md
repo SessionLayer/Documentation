@@ -495,6 +495,24 @@ default `vault-...`) resolves to no one. The role's `key_id_format` must include
 > auth method's policy. A machine needs a role of its own whose `key_id_format` names it, such as
 > `machine-build01-{{token_display_name}}`, and a pattern that admits it.
 
+## External user CA (`sessionlayer.ca.external.*`)
+
+The user CA can be an outside CA the Control Plane only trusts, such as step-ca or a Vault or
+OpenBao SSH engine it holds no credentials for: rotate the user CA onto `backend: external` with
+the CA's ECDSA public key line as `keyReference`. Nothing is configured to reach it, because
+nothing is read from it. See [Trust an external user CA](../admin-guides/certificate-authorities.md).
+
+| Key | Type | Default | Class | Effect |
+|---|---|---|---|---|
+| `sessionlayer.ca.external.user-cert.key-id-pattern` | regex | none | FROZEN | An anchored (`^...$`) pattern over the key id of a certificate the external CA issued, with exactly one capture group, the identity. Required before the user CA can move onto `external`. |
+| `sessionlayer.ca.external.user-cert.identity-prefix` | string | empty | FROZEN | Prepended to the captured identity. At most 64 characters, no whitespace or control characters. |
+
+The rules are the Vault ones above: a key id that does not match, captures nothing, or is generic
+(`approle`, `token`, `root`, or Vault's default `vault-...`) resolves to no one, and so does a
+capture naming a service account (`sa:`) or an address that could pass for another. The Control
+Plane cannot see how the external CA chooses key ids, so anchor the identity's own shape, and issue
+user certificates from that CA only where the key id comes from an authenticated identity.
+
 ## Next
 
 - [Gateway configuration](config-gateway.md)

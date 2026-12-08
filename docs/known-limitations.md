@@ -281,6 +281,32 @@ Impact: end-to-end session-establishment latency is not proven.
 Workaround: watch `sessionlayer.session.establishment` and `sessionlayer.cert.sign`. See
 [Metrics](reference/metrics.md).
 
+### User certificates restricted to one command are refused
+
+A user certificate that carries the `force-command` critical option is refused, whichever user CA
+signed it. Nothing in the session path would enforce the command, and OpenSSH refuses a certificate
+whose critical options it will not enforce. `source-address` is enforced and stays accepted.
+
+Impact: a certificate your CA restricted to one command, such as a CI or backup key, cannot log in
+through SessionLayer. The refusal is in the decision log as `force_command_not_supported`.
+
+Workaround: issue such keys a certificate without `force-command`. Grant the login only the
+capabilities it needs in a data-plane rule, for example `exec` without `shell` or port forwarding,
+and confine the command on the node itself, with a restricted shell or command wrapper for that
+Linux account: `exec` alone still runs any command the account may run.
+
+### External user CAs are ECDSA only
+
+An external user CA (`backend: external`) must have an ECDSA key: P-256, P-384 or P-521. An
+Ed25519 or RSA CA key is refused with a `422`.
+
+Impact: a step-ca, Vault or OpenBao user CA on an Ed25519 or RSA key cannot be trusted as it is.
+Vault and OpenBao SSH engines generate RSA keys unless told otherwise.
+
+Workaround: give the external CA an ECDSA key (for Vault or OpenBao, `key_type=ec key_bits=256`),
+or keep using pins, OTP or device flow for those users. Ed25519 and RSA external CAs are planned for
+1.x.
+
 ### Cloud KMS backends are validated against emulators
 
 The AWS KMS and Azure Key Vault CA backends are tested against API emulators (local-kms and Lowkey
