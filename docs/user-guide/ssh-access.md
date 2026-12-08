@@ -151,8 +151,8 @@ and the Gateway logs them as a warning at every start:
 
 1. `ssh -L` is unavailable: every `direct-tcpip` request is taken as a jump hop.
 2. Jump hops skip per-channel admission.
-3. The Control Plane signs a host certificate for any principal an
-   authenticated user names, before any authorization.
+3. An identity whose only access is break-glass cannot use ProxyJump, and
+   connects without `-J` instead.
 4. Hops are outside the connection caps, and each gets a fresh
    authentication-attempt budget.
 5. Deny and lock enforcement on hops has no test through a real Control
@@ -160,7 +160,12 @@ and the Gateway logs them as a warning at every start:
 
 Where an operator has turned it on, the Gateway terminates the jump's inner
 hop and presents a host certificate for the node, signed by the platform's
-host CA. Your client verifies it only through an `@cert-authority` line in
+host CA. It does so only after the Control Plane has allowed you to reach
+that node at all, and the certificate names the node's registered name, so a
+jump to a node you may not reach, or to a name that is no node, is refused
+before any certificate is shown. If you dial nodes under a wildcard-DNS name
+such as `web-01.ssh.corp.example`, your operator must list that suffix on the
+Control Plane, or your client refuses the certificate. Your client verifies it only through an `@cert-authority` line in
 `known_hosts` carrying that CA's public key, which your operator exports with
 `GET /v1/cas/host/public-key`
 ([Certificate authorities](../admin-guides/certificate-authorities.md)).

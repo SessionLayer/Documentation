@@ -129,6 +129,24 @@ logged as a warning at every start:
 5. Deny and lock enforcement on hops has no test through a real Control
    Plane.
 
+How the Gateway handles a hop: when a client asks for a `direct-tcpip`
+channel, the Gateway first asks the Control Plane for a hop decision. The
+request names the identity the client authenticated as and the node it
+dialed, with any `ssh.node_dns_suffixes` stripped, and no login. The client
+has not sent one yet, because it checks the host certificate before it
+does. Only on an allowed decision, whose signed context it verifies, does
+the Gateway accept the channel and ask for a host certificate. The
+certificate is signed against that decision for the node's registered name,
+and the Gateway never names a principal itself. A refused hop gets the
+generic denial and no certificate. The Gateway caches a node's certificate
+until shortly before it expires, but still asks for a hop decision on every
+jump. The inner hop is then authorized like any other connection, with the
+login the client sends. A client that dials nodes under a wildcard-DNS
+suffix needs that suffix in the Control Plane's
+`sessionlayer.proxy-jump.host-cert-dns-suffixes`
+([Control Plane configuration](config-control-plane.md)); otherwise the
+certificate does not name the host it dialed, and the client refuses it.
+
 Clients verify the Gateway on this path only through an `@cert-authority`
 line for the host CA; see [SSH access](../user-guide/ssh-access.md).
 
