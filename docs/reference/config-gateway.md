@@ -126,8 +126,6 @@ logged as a warning at every start:
    authorization, not to the hop.
 4. Hops are outside the connection caps, and each gets a fresh
    authentication-attempt budget.
-5. Deny and lock enforcement on hops has no test through a real Control
-   Plane.
 
 How the Gateway handles a hop: when a client asks for a `direct-tcpip`
 channel, the Gateway first asks the Control Plane for a hop decision. The
