@@ -119,8 +119,11 @@ logged as a warning at every start:
 
 1. `ssh -L` is unavailable: every `direct-tcpip` request is taken as a jump hop.
 2. Jump hops skip per-channel admission.
-3. The Control Plane signs a host certificate for any principal an
-   authenticated user names, before any authorization.
+3. An identity whose only access is break-glass cannot use ProxyJump, and
+   connects without `-J` instead. The Control Plane signs the Gateway's host
+   certificate for a hop only against a hop decision (may this identity reach
+   this node at all?), and a break-glass token belongs to the session's own
+   authorization, not to the hop.
 4. Hops are outside the connection caps, and each gets a fresh
    authentication-attempt budget.
 5. Deny and lock enforcement on hops has no test through a real Control

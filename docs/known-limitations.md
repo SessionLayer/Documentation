@@ -334,7 +334,7 @@ These ship, labelled, outside the compatibility promise: they can change or go i
 
 | Feature | Notes |
 |---|---|
-| ProxyJump (`ssh.proxy_jump.enabled`, off by default) | While enabled, `ssh -L` is unavailable, jump hops skip per-channel admission, the Control Plane signs a host certificate for any principal before authorization, hops are outside the connection caps, and deny and lock on hops have no test through a real Control Plane. See [Gateway configuration](reference/config-gateway.md). |
+| ProxyJump (`ssh.proxy_jump.enabled`, off by default) | While enabled, `ssh -L` is unavailable, jump hops skip per-channel admission, hops are outside the connection caps, deny and lock on hops have no test through a real Control Plane, and an identity whose only access is break-glass cannot use ProxyJump: it connects without `-J`. See [Gateway configuration](reference/config-gateway.md). |
 | OIDC back-channel logout (`POST /v1/auth/backchannel-logout`) | Under the default email identity claim, most logout tokens name no one, and the request is refused. See [Authentication](admin-guides/authentication.md). |
 | The Gateway↔Gateway relay wire protocol, and the Gateway counters `peer_relays_*`, `presence_*` and `node_unreachable` | See [Metrics](reference/metrics.md). |
 | The audit forwarder's JSON format, and the Gateway log's `outcome=` vocabulary | See [Audit](admin-guides/audit.md). |
