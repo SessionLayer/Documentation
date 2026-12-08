@@ -20,6 +20,10 @@ updates:
       - /examples/quickstart/tools
     schedule:
       interval: weekly
+    ignore:
+      # The quickstart runs the Control Plane on the Java it is built for, Corretto 25 (LTS); 29 is the next LTS.
+      - dependency-name: amazoncorretto
+        versions: ["26", "27", "28"]
     groups:
       minor-and-patch:
         update-types:
@@ -30,6 +34,10 @@ updates:
     directory: /examples/quickstart
     schedule:
       interval: weekly
+    ignore:
+      # The Control Plane is tested and documented on PostgreSQL 17, and a 17 data volume does not start on a newer major.
+      - dependency-name: postgres
+        update-types: ["version-update:semver-major"]
     groups:
       minor-and-patch:
         update-types:
