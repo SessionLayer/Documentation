@@ -50,7 +50,7 @@ the operator's machine using a token left plugged in. Two consequences:
   before generating the key.
 - A key whose signature lacks user verification is refused as break-glass
   and goes on to the ordinary pin path like any other key. The Gateway logs
-  `outcome=policy_denied reason=breakglass_user_verification_missing` (see the
+  `reason=sk_user_verification_absent` at `info` level (see the
   [Gateway runbook](../operations/gateway-runbook.md)). It still tells the
   Control Plane, with the signature's flags. The attempt records no
   activation and mints no token, but for a registered key it writes a denied
@@ -227,7 +227,7 @@ exists and replays. Rotate any operator's offline-code batch that the drill
 consumed.
 
 A key that the drill cannot use, with the Gateway logging
-`reason=breakglass_user_verification_missing`, was generated without user
+`reason=sk_user_verification_absent`, was generated without user
 verification. The Control Plane also records a denied `breakglass.resolve`
 with reason `user_verification_missing` and pages `breakglass_unverified`, so
 tell whoever is on call that it is a drill. Revoke the key, re-generate it with
