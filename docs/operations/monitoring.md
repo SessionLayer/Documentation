@@ -134,7 +134,8 @@ runs backwards along the
 is behind therefore writes its events with the newest event's time instead of
 its own, and they are off by the skew.
 
-Each such event is counted in `sessionlayer_audit_append_clock_behind_total`,
+Each such append, one event or one batch written together, is counted once in
+`sessionlayer_audit_append_clock_behind_total`,
 labelled `over_threshold="true"` when the clock was more than one second
 behind and `"false"` otherwise. Both series start at zero. The shipped
 `AuditClockSkew` rule (group `sessionlayer-cp-audit` in

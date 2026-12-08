@@ -8,7 +8,7 @@ The split by component:
 
 - The Control Plane exposes Micrometer meters at `/actuator/prometheus` and can export OTLP traces.
   That endpoint requires the `metrics:read` permission; an unauthenticated scrape gets `401`.
-- The Gateway exports OTLP traces and a small set of OTLP meters: two gauges and six counters
+- The Gateway exports OTLP traces and a small set of OTLP meters: two gauges and nine counters
   ([Gateway meters](#gateway-meters)). The Agent exports OTLP traces only. The
   [Tier-0](glossary.md) data plane carries no request-level metrics: rate, errors and duration for
   both are derived centrally from spans by an OpenTelemetry Collector (below).
@@ -135,6 +135,9 @@ EXPERIMENTAL in 1.0, like the relay protocol they count ([Known limitations](../
 | `sessionlayer.gateway.peer_relays_declined` | counter | `reason` (`local_dial`/`connect`/`handshake`/`tls`) | Dial-back signals this Gateway refused to serve; the ingress Gateway times out. |
 | `sessionlayer.gateway.presence_transitions` | counter | `transition` (`acquired`/`standby`/`released`/`release_failed`) | Changes in this Gateway's Control Plane-confirmed ownership of a node. |
 | `sessionlayer.gateway.presence_heartbeat_failures` | counter | `reason` (`unreachable`/`circuit_open`/`timeout`/`rpc`) | Presence heartbeats that failed. The Gateway does not own the node for that tick. |
+| `sessionlayer.gateway.recording_setup_failed` | counter | `what` (the setup step that failed, such as `begin_recording` or `recording_id`) | Recorded sessions whose recording could not be set up. Strict mode refuses such a session; with `ssh.recorder.strict: false` it runs unrecorded, and this is the record that it did. |
+| `sessionlayer.gateway.recording_spool_exhausted` | counter | `what` (`refused`: the aggregate spool cap; `volume_full`; `quarantine_full`; `truncated`: a live recording hit the aggregate cap) | Recordings refused or truncated because the recording spool is exhausted. |
+| `sessionlayer.gateway.recording_spool_quarantined` | counter | `what` (`quarantined`) | Spool files a previous process left, moved to `<spool_dir>/quarantine/` at start-up. Recover them with `--forensic` ([Session recording](../admin-guides/session-recording.md#when-a-recording-is-lost)), then delete them. |
 
 `node_unreachable`'s `reason` is one of `no_fresh_owner`, `relay_ledger_full`, `coordination_publish_failed`, `relay_rejected`, `relay_timeout`, `no_agent_registered`, `lock_feed_unhealthy`, `agent_locked`, `agent_signal_saturated`, `agent_disconnected`, `dial_back_timeout`, `missed_heartbeats`, `no_node_connection`, `no_host_verification_material`, `agent_node_without_name`, `node_connect_failed`, `inner_keypair_failed`, `inner_cert_rejected`, `inner_cert_unparseable`, `inner_key_unusable`, `host_verification_failed`, `inner_handshake_failed`, `channel_open_failed`, `outer_channel_lost`, `local_forward_dial_failed`, `remote_forward_bind_failed` and `host_cert_unavailable`.
 
