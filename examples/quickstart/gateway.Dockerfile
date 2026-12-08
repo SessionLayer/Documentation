@@ -24,7 +24,7 @@ RUN ASSET="sessionlayer-gateway-${GW_TAG}-linux-amd64" \
 # debian-slim, not distroless, so an operator can exec a shell in here with
 # coreutils. A throwaway evaluation container, not the product's own hardened
 # deploy/Dockerfile, but it runs the Gateway as the same non-root uid 65532.
-FROM debian:trixie-slim@sha256:020c0d20b9880058cbe785a9db107156c3c75c2ac944a6aa7ab59f2add76a7bd
+FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
 RUN apt-get update \
  && apt-get install -y --no-install-recommends ca-certificates \
  && rm -rf /var/lib/apt/lists/* \
