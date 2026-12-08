@@ -281,6 +281,20 @@ Impact: end-to-end session-establishment latency is not proven.
 Workaround: watch `sessionlayer.session.establishment` and `sessionlayer.cert.sign`. See
 [Metrics](reference/metrics.md).
 
+### User certificates restricted to one command are refused
+
+A user certificate that carries the `force-command` critical option is refused, whichever user CA
+signed it. Nothing in the session path would enforce the command, and OpenSSH refuses a certificate
+whose critical options it will not enforce. `source-address` is enforced and stays accepted.
+
+Impact: a certificate your CA restricted to one command, such as a CI or backup key, cannot log in
+through SessionLayer. The refusal is in the decision log as `force_command_not_supported`.
+
+Workaround: issue such keys a certificate without `force-command`. Grant the login only the
+capabilities it needs in a data-plane rule, for example `exec` without `shell` or port forwarding,
+and confine the command on the node itself, with a restricted shell or command wrapper for that
+Linux account: `exec` alone still runs any command the account may run.
+
 ### External user CAs are ECDSA only
 
 An external user CA (`backend: external`) must have an ECDSA key: P-256, P-384 or P-521. An
