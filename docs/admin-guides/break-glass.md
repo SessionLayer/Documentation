@@ -166,7 +166,7 @@ whatever its flags, and raises no alert.
 | --- | --- | --- |
 | `user_verification_missing` | The signature did not assert user verification (no PIN or biometric), with or without user presence. | `breakglass_unverified` |
 | `user_presence_missing` | The signature asserted user verification but not user presence: no touch. | `breakglass_unverified` |
-| `flags_not_reported` | The Gateway did not send `sk_flags`, and the detail says `sk_flags: "absent"`. This says nothing about the authenticator: the Gateway is too old to report the flags. | none |
+| `flags_not_reported` | The Gateway did not report the security key's flags, and the detail says `sk_flags: "absent"`: a Gateway that predates 1.0, or a non-conforming one. Every 1.0 Gateway sends them. This says nothing about the authenticator. Break-glass fails closed. | none |
 
 `breakglass_unverified` is a kind of the `sessionlayer.security.alerts`
 counter, and the shipped `SecurityAlertRaised` rule pages on it
@@ -179,7 +179,8 @@ otherwise: revoke the credential the row names
 and register a new key. A key that was generated without user verification
 gives the same signal on every use; see [Run drills](#run-drills).
 
-`flags_not_reported` is a version problem, so it is audited but never paged.
+`flags_not_reported` comes only from a Gateway that predates 1.0 or does not conform, so it is
+audited but never paged.
 The Control Plane logs a warning instead:
 `break-glass key <credential_id> refused: the Gateway did not report sk_flags; upgrade it`.
 Upgrade that Gateway. Until it reports the flags, the Control Plane refuses

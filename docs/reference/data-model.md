@@ -30,13 +30,14 @@ edit.
 ### Primary keys
 
 Every table's primary key is a `uuid` generated application-side as UUIDv7
-(`io.sessionlayer.controlplane.data.Uuids#v7`), with four exceptions:
+(`io.sessionlayer.controlplane.data.Uuids#v7`), with five exceptions:
 
 | Table | Primary key | Why |
 |---|---|---|
 | `runtime.presence` | `node_id uuid` | 1:1 with `node`. |
 | `runtime.auth_rate_limit` | `bucket text` | The bucket name is the counter's identity, so one atomic upsert per event needs no prior lookup. |
 | `runtime.consumed_assertion` | `jti_hash text` | The hash is the single-use guard: `INSERT ... ON CONFLICT DO NOTHING` is the whole mechanism. |
+| `runtime.ca_key_claim` | `claim text` | The claim is the key or container it names, so the primary key makes a claim atomic across concurrent rotations. |
 | `runtime.audit_event` | `(id, occurred_at)` | Postgres requires the partition key in every unique constraint. `id` alone is still globally unique. |
 
 UUIDv7's time-ordered prefix gives index locality on the high-write tables (`audit_event`,
@@ -282,6 +283,11 @@ is resolved from the key service at adoption and persisted, which is what keeps 
 way. `ca_certificate` holds the DER X.509 CA certificate for the `mtls` kind and is NULL for SSH
 CAs.
 
+`runtime.ca_key_claim` records which CA kind first adopted each CA key (`key:<sha256 of the SPKI>`)
+and each key container (`container:<backend>:<id>`, such as a Vault mount), with `ca_kind`,
+`ca_config_id` and `claimed_at`. It is write-once and is not deleted with the CA, so a key or mount
+retired from one kind can never be adopted for another.
+
 ### Sessions, leases and recordings
 
 | Table | Purpose |
@@ -361,8 +367,14 @@ A device-flow source mismatch is flagged and audited, and denies only when
 | `runtime.recording_token` | `{gateway_id, session_id, node_id, principal, exp}` | Exactly one `Recording.BeginRecording`. |
 | `runtime.breakglass_token` | `{gateway_id, identity, node_id, source_address, exp}` plus the carried `allowed_principals` | Exactly one `Authorize`, after a successful break-glass resolve. |
 
-All three store a hash only, are consumed by an UPDATE under the `@Version` optimistic lock, and have
-DELETE revoked from `cp_runtime`: a consumed row is marked, never erased.
+These three store a hash only, are consumed by an UPDATE under the `@Version` optimistic lock, and
+have DELETE revoked from `cp_runtime`: a consumed row is marked, never erased.
+
+`runtime.pin_token` is the single-use authority for an automatic pin (FR-AUTH-10). A successful
+`ResolveOtp`, or a `PollDeviceFlow` that reports `APPROVED`, mints one bound to
+`{gateway_id, identity, source_address, expires_at}`, and it lives 60 seconds. It too stores only
+`token_hash` (UNIQUE), but it works the other way round: the first `Authorize` that presents it
+consumes it with a DELETE, so a replay finds nothing, and it has no UPDATE.
 `runtime.breakglass_offline_code` and `runtime.gateway_enrollment_token` are the same shape and carry
 the same revocation. `runtime.breakglass_credential` keeps DELETE, because an administrator may
 remove a registration outright rather than only soft-revoking it with `revoked_at`.
