@@ -98,8 +98,10 @@ On `SIGTERM`/`SIGINT` the Gateway drains in order (`ha.drain.*`):
    recorder-finalize path, so no recording is orphaned.
 
 Point your load balancer's health check at `GET
-ha.drain.readyz_addr/readyz` (200 `ready` / 503 `draining`); an empty
-`readyz_addr` disables it. A relayed session does not survive the death of
+ha.drain.readyz_addr/readyz` (200 `ready`; 503 `draining`, or 503
+`control plane unavailable` while the lock feed is down); an empty
+`readyz_addr` disables it. The surface answers every path the same way, so a
+probe that cannot set a path works too. A relayed session does not survive the death of
 the owner it runs on: the client reconnects cheaply via its pinned key and
 re-routes to the new owner. A session whose node is owned by the ingress
 Gateway itself is unaffected by any other Gateway's drain.

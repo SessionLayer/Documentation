@@ -53,7 +53,12 @@ join it, and Agent spans (`agent.dial_back`, `agent.splice`) correlate by
 `sessionlayer.session_id`, which is also the join key into the
 [audit stream](../admin-guides/audit.md) and the recording.
 
-The shipped collector config derives RED metrics from those spans, keyed by
+The Gateway and Agent emit no request metrics of their own, so these RED
+series exist only if you run that collector: without it there is no
+`calls_total` or `duration_milliseconds_*` series, and the shipped rules built
+on them (`Gateway/deploy/observability/prometheus-gateway-red-rules.yaml`)
+never fire. The shipped collector config
+derives RED metrics from those spans, keyed by
 `span_name` (`gateway.session`, `gateway.outer_leg.auth`,
 `gateway.node.connect`, `gateway.host_verify`, `gateway.bridge_setup`) and
 `status_code`. Those names are carried verbatim as the `span_name` label
@@ -63,7 +68,9 @@ including Control-Plane-down at authentication, mark their spans as errors,
 so the span-derived error rate reflects real outages; ordinary auth-scan
 rejections deliberately do not, preserving the signal.
 
-Two native gauges ride the same outbound OTLP pipeline, with no listener:
+Native Gateway meters ride the same outbound OTLP pipeline, with no
+listener: two gauges and nine counters, listed in
+[Gateway meters](../reference/metrics.md#gateway-meters). The gauges are:
 
 - `sessionlayer.gateway.live_sessions`: current live sessions.
 - `sessionlayer.gateway.lock_feed_healthy`: 0 or 1, whether the pushed
@@ -112,12 +119,15 @@ and pending-count panel on the shipped dashboard, which has no alert rule
 of its own yet. JVM and file-descriptor metrics are exposed by the
 actuator too, but are not on the shipped dashboard.
 
-The HA plane, peer relay and presence, is log-only rather than
-metric-derived, the same pattern as break-glass above:
-`event=peer_relay_serving`, `event=peer_relay_closed`,
-`outcome=node_unreachable reason=...`, and the `presence ...`
-ownership-transition lines (standby, heartbeat-failed, release) have no
-counter today, so alert on them from your log pipeline, not a metric
+The HA plane, peer relay and presence, has native counters, EXPERIMENTAL in
+1.0 like the relay protocol they count: `sessionlayer.gateway.peer_relays_served`,
+`peer_relays_closed` and `peer_relays_declined`, `presence_transitions` and
+`presence_heartbeat_failures`, and `node_unreachable` by `reason` and
+`layer` ([Gateway meters](../reference/metrics.md#gateway-meters)). Their
+names and attributes can change in a minor release, so an alert built on them
+is yours to maintain. The same events are in the structured log
+(`event=peer_relay_serving`, `event=peer_relay_closed`,
+`outcome=node_unreachable reason=...`, and the `presence ...` lines)
 ([High availability](../admin-guides/high-availability.md)). The
 span-derived RED layer above covers session establishment and
 `gateway.node.connect`; it is specifically the peer-relay and presence plane
@@ -171,7 +181,8 @@ need `kube-state-metrics` scraping the namespace to do it.
 ## Not yet instrumented
 
 The enumerated next increment, per-RPC RED on the Control Plane's gRPC
-surface, Gateway channel-open/relay/spool saturation gauges, Agent
+surface, Gateway channel-open, relay and spool saturation gauges (the spool
+has an exhaustion counter, not a gauge), Agent
 dial-back/renew counters, and native `lockfeed.subscribers` /
 `breakglass.activation_total` meters on the CP, is not shipped. The
 fail-closed events those would count are present in the structured logs

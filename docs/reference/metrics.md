@@ -184,6 +184,9 @@ every span above with the `spanmetrics` connector and serves them to Prometheus 
   queryable against the SLO.
 - `service.name` is kept as a label, so Gateway and Agent split cleanly.
 
+These series are the collector's, not the components': without it, nothing produces Gateway or Agent
+rate, error or duration metrics.
+
 See [Monitoring](../operations/monitoring.md) for the SLOs, alert suggestions, and dashboard
 guidance built on these.
 

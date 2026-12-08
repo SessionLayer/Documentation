@@ -278,7 +278,7 @@ Carries only the dial-back signal. Session bytes never traverse it.
 |---|---|---|---|---|
 | `ha.drain.pre_drain_grace_secs` | int (s) | `5` | FROZEN | After SIGTERM, report unready but keep accepting for this long, so the load balancer deregisters this Gateway before it stops listening. `0` stops accepting at once. |
 | `ha.drain.deadline_secs` | int (s) | `30` | FROZEN | How long drain waits for live sessions to finish before finalizing recordings and exiting. |
-| `ha.drain.readyz_addr` | string | empty (disabled) | FROZEN | `host:port` for the readiness surface (`GET /readyz`): `200` while serving, `503` once draining. |
+| `ha.drain.readyz_addr` | string | empty (disabled) | FROZEN | `host:port` for the readiness surface (`GET /readyz`): `200 ready` while serving; `503 draining` once draining; `503 control plane unavailable` while the lock feed from the Control Plane is not live. The surface ignores the request line, so any path gets the same answer: `/readyz` is a convention, not a route. |
 
 ## Runtime self-hardening (`hardening`)
 

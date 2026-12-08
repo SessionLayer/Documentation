@@ -161,7 +161,7 @@ identity, node, or policy information.
 
 | Operation | What it does | Notes |
 |---|---|---|
-| `GET /v1/healthz` | Liveness/readiness probe | `200` healthy, `503` not ready |
+| `GET /v1/healthz` | Liveness probe | `200` with `{"status":"pass"}` whenever the process serves requests. It checks nothing else, so it is not a readiness check: probe readiness, which covers the database and the gRPC listener, at `/actuator/health/readiness` |
 | `GET /v1/version` | Component and protocol version metadata | Public |
 
 `GET /v1/version` returns the component name, its SemVer build version, and the protocol version
