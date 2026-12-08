@@ -155,8 +155,6 @@ and the Gateway logs them as a warning at every start:
    connects without `-J` instead.
 4. Hops are outside the connection caps, and each gets a fresh
    authentication-attempt budget.
-5. Deny and lock enforcement on hops has no test through a real Control
-   Plane.
 
 Where an operator has turned it on, the Gateway terminates the jump's inner
 hop and presents a host certificate for the node, signed by the platform's
