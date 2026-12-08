@@ -308,7 +308,11 @@ psql "$CP_DSN" -c "SELECT runtime.audit_prune_before(
 ```
 
 It returns the names of the partitions it dropped, and an empty array when
-none was old enough. The rules it applies:
+none was old enough. Each lock wait inside it gives up after 10 seconds
+(the function's own `lock_timeout`). While it waits for a partition it
+holds the audit chain lock, so every audited action waits on it; a prune
+that fails with `canceling statement due to lock timeout` met a long
+reader, and is safe to run again. The rules it applies:
 
 - The retention window is a floor. A cutoff later than now minus
   `audit_retention_days` is refused, so a prune never reaches events the

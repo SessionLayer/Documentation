@@ -348,6 +348,29 @@ The Control Plane reads the forwarding headers itself, so the shipped
 startup: `native` would let the HTTP server rewrite the peer address from any client's headers
 before the trusted-proxy check.
 
+## Database timeouts (`sessionlayer.database.*`)
+
+Postgres's `statement_timeout` and `lock_timeout` on the Control Plane's own connections. The
+request deadlines stop the caller waiting but not the query: without these, a statement wedged on a
+lock or a stalled scan keeps its backend and its pooled connection until Postgres ends it, and a few
+of them exhaust the pool. A statement ended by either bound answers as the request deadline does,
+only sooner: gRPC `DEADLINE_EXCEEDED`, REST `504`.
+
+| Key | Type | Default | Class | Effect |
+|---|---|---|---|---|
+| `sessionlayer.database.statement-timeout` | duration | `PT10S` | FROZEN | `statement_timeout` on every pooled runtime connection: the longest one statement may run, lock waits included. Must be shorter than `sessionlayer.mtls.rpc-timeout` and `sessionlayer.web.request-timeout`, so a request whose statement is cut short can still answer. |
+| `sessionlayer.database.lock-timeout` | duration | `PT5S` | FROZEN | `lock_timeout` on every pooled runtime connection: the longest a statement may wait for any one row, table or advisory lock. At most the statement timeout. |
+| `sessionlayer.database.migration.statement-timeout` | duration | `PT30M` | FROZEN | `statement_timeout` on Flyway's connection, which runs the migrations as the database owner. |
+| `sessionlayer.database.migration.lock-timeout` | duration | `PT30S` | FROZEN | `lock_timeout` on Flyway's connection. A migration queued behind a long reader fails instead of holding up every query behind it, and the next start retries it. |
+
+Every value must be at least one millisecond: Postgres reads `0` as no limit. A configuration that
+breaks any of these rules fails startup. Values in `spring.flyway.init-sqls` run after the migration
+bounds, so they override them.
+
+One read is exempt from the pool's statement timeout: a page of the audit chain verification is a
+single long read of up to 50,000 rows, so it runs under its request deadline,
+`sessionlayer.web.request-timeout`, instead.
+
 ## Audit (`sessionlayer.audit.*`)
 
 | Key | Type | Default | Class | Effect |
