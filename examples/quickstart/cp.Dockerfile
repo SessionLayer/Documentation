@@ -1,11 +1,11 @@
-# syntax=docker/dockerfile:1@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183
+# syntax=ghcr.io/sessionlayer/mirror:docker-dockerfile-1-572cebbc2b15@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183
 # CP_TAG is the git release tag (what the release workflow signed as).
 # CP_JAR_VERSION is the jar's own filename version, from pom.xml's <version>.
 # They are equal today, but they remain separate build args because nothing
 # forces them to agree: the release workflow names the SBOM from the tag and
 # the jar from the pom, so an unbumped pom would silently ship a filename
 # that disagrees with the tag.
-FROM alpine:3.21@sha256:48b0309ca019d89d40f670aa1bc06e426dc0931948452e8491e3d65087abc07d AS fetch
+FROM ghcr.io/sessionlayer/mirror:alpine-3.21-48b0309ca019@sha256:48b0309ca019d89d40f670aa1bc06e426dc0931948452e8491e3d65087abc07d AS fetch
 ARG CP_TAG=0.0.2
 ARG CP_JAR_VERSION=0.0.2
 ARG CP_REPO=SessionLayer/ControlPlane
@@ -23,7 +23,7 @@ RUN curl -fsSLO "https://github.com/${CP_REPO}/releases/download/v${CP_TAG}/cont
       --certificate-identity "https://github.com/${CP_REPO}/.github/workflows/release.yml@refs/tags/v${CP_TAG}" \
       --certificate-oidc-issuer "https://token.actions.githubusercontent.com"
 
-FROM amazoncorretto:25-headless@sha256:770e291fe5d1bc20254c49489a6762095fa93937c11fa5e7408c3a3e4e04931e
+FROM ghcr.io/sessionlayer/mirror:amazoncorretto-25-headless-770e291fe5d1@sha256:770e291fe5d1bc20254c49489a6762095fa93937c11fa5e7408c3a3e4e04931e
 ARG CP_JAR_VERSION=0.0.2
 COPY --from=fetch /dl/controlplane-${CP_JAR_VERSION}.jar /app/controlplane.jar
 EXPOSE 8080 9443

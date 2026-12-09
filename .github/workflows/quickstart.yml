@@ -54,7 +54,7 @@ jobs:
       - name: shellcheck
         run: >-
           docker run --rm -v "$PWD/Documentation/scripts:/s:ro"
-          koalaman/shellcheck:v0.11.0@sha256:61862eba1fcf09a484ebcc6feea46f1782532571a34ed51fedf90dd25f925a8d
+          ghcr.io/sessionlayer/mirror:koalaman-shellcheck-v0.11.0-61862eba1fcf@sha256:61862eba1fcf09a484ebcc6feea46f1782532571a34ed51fedf90dd25f925a8d
           /s/run-quickstart.sh
 
       - name: Checkout ControlPlane
