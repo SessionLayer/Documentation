@@ -64,10 +64,18 @@ The mutually-authenticated TLS 1.3 gRPC plane the Gateways and Agents talk to.
 
 ProxyJump is EXPERIMENTAL in 1.0 (see [Known limitations](../known-limitations.md)). The Control
 Plane signs the Gateway's host certificate for a hop only against a hop decision: an `Authorize`
-that asks whether the identity may reach the node at all, made by the same Gateway moments before.
-The decision is used once, inside a short window, and opens no session. The certificate certifies
-the node's registered name and `<name>.<suffix>` for each suffix below, and nothing the Gateway
-asks for.
+with purpose `PROXY_JUMP_HOP` that asks whether the identity may reach the node at all, made by the
+same Gateway moments before. Each hop gets its own decision. It is used once, inside `hop-window`
+(10 seconds by default), and opens no session. The certificate certifies the node's registered
+name and `<name>.<suffix>` for each suffix below, and nothing the Gateway asks for.
+
+A hop is evaluated as a connect is, for no particular login. The node must be registered and
+active, and the identity needs at least one login there from a standing grant or a usable JIT
+grant. When its credential is scoped to some logins, such as a user certificate's principals, that
+login must be one of them. A deny rule that matches the identity and the node refuses the hop, and
+so does a matching lock, including one on any login the identity could use there. Break-glass has
+no hop: an identity whose only access is break-glass cannot use ProxyJump, and connects without
+`-J`.
 
 | Key | Type | Default | Class | Effect |
 |---|---|---|---|---|
@@ -75,7 +83,8 @@ asks for.
 | `sessionlayer.proxy-jump.hop-window` | duration | `PT10S` | EXPERIMENTAL | How long an allowed hop decision can be used for its one host certificate. Between 1 second and 1 minute. |
 
 A hop decision is written to the decision log as an `authz.decision` event with
-`purpose: proxy_jump_hop`, and every host certificate as `gateway.host_cert.sign`, with the hop's id.
+`purpose: proxy_jump_hop`, allowed or denied, and every host certificate as `gateway.host_cert.sign`,
+with the hop's id. A hop decision that is used again, or after its window, signs nothing.
 
 ## Agent join (`sessionlayer.agent-join.*`)
 
