@@ -1,10 +1,14 @@
 # Every credential in this file is a DEV-ONLY placeholder for a throwaway
 # evaluation. All published ports bind to 127.0.0.1 only.
+#
+# Every third-party image, here and in the Dockerfiles, is the project's copy in
+# ghcr.io/sessionlayer/mirror at its upstream digest. The tag names the upstream
+# image and tag: postgres-17-alpine-<digest prefix> is postgres:17-alpine.
 name: sessionlayer-quickstart
 
 services:
   postgres:
-    image: postgres:17-alpine@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73
+    image: ghcr.io/sessionlayer/mirror:postgres-17-alpine-f9cf3e1f0066@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73
     environment:
       POSTGRES_USER: sessionlayer
       POSTGRES_PASSWORD: sessionlayer
@@ -24,7 +28,7 @@ services:
   # pinned by digest (weed 4.56). `seaweedfs/s3.json` holds the one S3 identity,
   # whose DEV-ONLY keys are the Control Plane's built-in development defaults.
   seaweedfs:
-    image: chrislusf/seaweedfs@sha256:01e431db4f26c46be5c9a038e52931e7a067066b4d1fa3cbf08f720481f8466d
+    image: ghcr.io/sessionlayer/mirror:chrislusf-seaweedfs-4.56-01e431db4f26@sha256:01e431db4f26c46be5c9a038e52931e7a067066b4d1fa3cbf08f720481f8466d
     command:
       - server
       - -s3

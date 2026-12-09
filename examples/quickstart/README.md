@@ -21,6 +21,10 @@ as written and in order, against this stack, and checks each block's output agai
 runs it nightly and on every pull request that touches the guide or these files
 (`.github/workflows/quickstart.yml`).
 
+Every third-party image (Postgres, SeaweedFS, and the Debian, Alpine, Corretto and Python bases) is
+pulled from the project's mirror, `ghcr.io/sessionlayer/mirror`: a copy of the upstream image at the
+same digest, whose tag names the upstream image and tag.
+
 The two component images fetch their artifacts from GitHub Releases at build time, so building this
 stack needs egress to `github.com`. A verification failure fails the build; there is no fallback to
 an unverified artifact. That is the same verify-then-run path described in
