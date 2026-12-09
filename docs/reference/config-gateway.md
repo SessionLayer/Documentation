@@ -88,7 +88,7 @@ certificate TTL has elapsed, jittered to de-synchronize a fleet.
 | Key | Type | Default | Class | Effect |
 |---|---|---|---|---|
 | `ssh.listen_addr` | string | empty (disabled) | FROZEN | TCP listen address (`host:port`) for the outer SSH server. Behind a load balancer, bind `0.0.0.0:22` and set `ssh.proxy.lb_cidrs`. |
-| `ssh.host_key_path` | path | empty | FROZEN | Persisted OpenSSH host key (ed25519). Empty generates an ephemeral key at startup, fine for tests; fix it in production to avoid client host-key churn. |
+| `ssh.host_key_path` | path | empty | FROZEN | Persisted OpenSSH host key. A missing file is created with a new Ed25519 key; an existing one is loaded as it is, and about 1 in 256 ECDSA P-256 keys is refused at startup ([Known limitations](../known-limitations.md#some-operator-supplied-ecdsa-p-256-host-keys-are-refused)). Empty generates an ephemeral Ed25519 key at startup, fine for tests; fix it in production to avoid client host-key churn. |
 | `ssh.handshake_timeout_secs` | int (s) | `10` | FROZEN | Time from accept to the end of key exchange: the PROXY v2 header, the SSH version exchange and key exchange. A peer that has not finished, or that trickles bytes, is disconnected. Must be below `ssh.login_grace_secs`. |
 | `ssh.login_grace_secs` | int (s) | `120` | FROZEN | Time from accept to successful authentication, for every method until an OIDC device flow starts. |
 | `ssh.device_flow_login_grace_secs` | int (s) | `300` | FROZEN | Time from accept to successful authentication once an OIDC device flow has started. At least `ssh.login_grace_secs`; must exceed `ssh.device_flow.poll_timeout_secs`. |
@@ -135,7 +135,8 @@ has not sent one yet, because it checks the host certificate before it
 does. Only on an allowed decision, whose signed context it verifies, does
 the Gateway accept the channel and ask for a host certificate. The
 certificate is signed against that decision for the node's registered name,
-and the Gateway never names a principal itself. A refused hop gets the
+and the Gateway never names a principal itself. A refused hop, such as a
+node the identity has no login on, a matching deny rule or a lock, gets the
 generic denial and no certificate. The Gateway caches a node's certificate
 until shortly before it expires, but still asks for a hop decision on every
 jump. The inner hop is then authorized like any other connection, with the

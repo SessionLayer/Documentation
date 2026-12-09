@@ -307,6 +307,19 @@ Workaround: give the external CA an ECDSA key (for Vault or OpenBao, `key_type=e
 or keep using pins, OTP or device flow for those users. Ed25519 and RSA external CAs are planned for
 1.x.
 
+### Some operator-supplied ECDSA P-256 host keys are refused
+
+The Gateway refuses an OpenSSH ECDSA P-256 host key whose private scalar is encoded in 31 bytes or
+fewer, which is about 1 in 256 P-256 keys. The limit is in the upstream `ssh-key` library the
+Gateway reads keys with. It fails safe: the Gateway stops at startup with a host key error that ends
+in `length invalid`. Only a key you supply in `ssh.host_key_path` is affected. When that file is
+missing, the Gateway generates an Ed25519 key, which is not.
+
+Impact: a Gateway given such a host key does not start.
+
+Workaround: use an Ed25519 host key, or generate a new P-256 key and check that the Gateway starts
+with it. See [Gateway configuration](reference/config-gateway.md).
+
 ### Cloud KMS backends are validated against emulators
 
 The AWS KMS and Azure Key Vault CA backends are tested against API emulators (local-kms and Lowkey
