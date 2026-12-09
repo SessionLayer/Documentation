@@ -11,6 +11,7 @@ on:
   # day it happens rather than on the next docs change.
   schedule:
     - cron: "47 3 * * *"
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -55,7 +56,7 @@ jobs:
   # the next morning. 1.0 needs seven green nights in a row before rc.1 (EC-7).
   nightly-failure:
     needs: [gate]
-    if: failure() && github.event_name == 'schedule'
+    if: failure() && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'))
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
