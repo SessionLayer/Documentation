@@ -25,10 +25,11 @@ OpenSSH, and the platform's real REST API for every step.
       earlier ones.
 
 > **Note:** the first `docker compose up` installs the Control Plane and the
-> Gateway from their real, signed `v0.0.2` GitHub Releases, the same install
-> path a production node uses. Each image's build downloads the release
-> artifact plus its keyless cosign Sigstore bundle and verifies the signature
-> against the exact release-workflow identity before the artifact ever runs;
+> Gateway from their real, signed GitHub Releases (the release `compose.yaml`
+> names), the same install path a production node uses. Each image's build
+> downloads the release artifact plus its keyless cosign Sigstore bundle and
+> verifies the signature against the exact release-workflow identity before
+> the artifact ever runs;
 > a verification failure fails the build (see [Supply
 > chain](../security/supply-chain.md), and `cp.Dockerfile`/
 > `gateway.Dockerfile` in this directory for the verify step itself). The

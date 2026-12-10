@@ -1,6 +1,9 @@
 # syntax=ghcr.io/sessionlayer/mirror:docker-dockerfile-1-572cebbc2b15@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183
 FROM ghcr.io/sessionlayer/mirror:alpine-3.21-48b0309ca019@sha256:48b0309ca019d89d40f670aa1bc06e426dc0931948452e8491e3d65087abc07d AS fetch
-ARG GW_TAG=0.0.2
+# GW_TAG is the git release tag without the v. compose.yaml sets it; there is
+# no default, so a build that names no release fails instead of fetching a
+# stale one.
+ARG GW_TAG
 ARG GW_REPO=SessionLayer/Gateway
 ARG COSIGN_VERSION=v3.1.2
 ARG COSIGN_SHA256=f7622ed3cf22e55e1ae6377c080979ff77a22da9981c11df222a2e444991e7cf
@@ -11,7 +14,8 @@ RUN curl -fsSL "https://github.com/sigstore/cosign/releases/download/${COSIGN_VE
 WORKDIR /dl
 # Release assets are named <bin>-<version>-<os>-<arch>, each with a
 # <asset>.sigstore.json bundle beside it.
-RUN ASSET="sessionlayer-gateway-${GW_TAG}-linux-amd64" \
+RUN : "${GW_TAG:?set GW_TAG, as compose.yaml does}" \
+ && ASSET="sessionlayer-gateway-${GW_TAG}-linux-amd64" \
  && curl -fsSLO "https://github.com/${GW_REPO}/releases/download/v${GW_TAG}/${ASSET}" \
  && curl -fsSLO "https://github.com/${GW_REPO}/releases/download/v${GW_TAG}/${ASSET}.sigstore.json" \
  && cosign verify-blob "${ASSET}" \
