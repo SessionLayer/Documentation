@@ -263,12 +263,11 @@ scripts/release-build.sh dist amd64
 docker build -f deploy/Dockerfile -t sessionlayer-agent .
 ```
 
-> **Warning:** `--verify-self` does not carry over to the container. The
-> binary inside the image is compiled by the image build, so it is not the
-> released binary and the release's blob signature does not cover its bytes.
-> Pointing `--self-blob-bundle` at a downloaded release bundle refuses to
-> start (exit 1), correctly. The image's own signature and provenance are what
-> cover what is in it: verify the digest, deploy the digest.
+> **Warning:** the container assets do not pass `--verify-self`. The
+> `linux/amd64` image carries the release binary itself, but a release
+> publishes no `linux/arm64` binary, so no release bundle covers the binary in
+> the arm64 image. The image's own signature and provenance are what cover
+> what is in it: verify the digest, deploy the digest.
 
 ## Deploy on Kubernetes
 
