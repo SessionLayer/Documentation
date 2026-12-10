@@ -16,10 +16,10 @@ on:
   workflow_dispatch:
     inputs:
       artifacts:
-        description: "Control Plane and Gateway from: source (built from their main branches) or release (the signed releases compose.yaml names)"
+        description: "Control Plane and Gateway from: release (the signed releases compose.yaml names) or source (built from their main branches)"
         type: choice
-        options: [source, release]
-        default: source
+        options: [release, source]
+        default: release
 
 permissions:
   contents: read
@@ -35,12 +35,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env:
-      # source until compose.yaml's CP_TAG and GW_TAG name a published 1.x
-      # release. The only published releases, v0.0.2, predate the 1.0 REST API
-      # and write SLREC1, which the guide's decrypt step refuses. The pull request
-      # that moves those tags to 1.x changes this default to release, so the
-      # nightly and pull requests install exactly what a reader installs.
-      ARTIFACTS: ${{ inputs.artifacts || 'source' }}
+      # release: compose.yaml's CP_TAG and GW_TAG name a published 1.x release,
+      # so the nightly and pull requests install exactly what a reader installs.
+      # A dispatch can still choose source, to try the two repositories' main.
+      ARTIFACTS: ${{ inputs.artifacts || 'release' }}
     # Always the two repositories' main, and no build caches: code from a
     # dispatch-chosen ref would run with this repository's cache scope on main.
     # The two builds take about three minutes cold. To try a branch, build it
