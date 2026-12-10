@@ -111,10 +111,20 @@ jobs:
             sleep $((attempt * 15))
           done
 
+      # With no cache, the build fetches every plugin and dependency, and Maven
+      # Central answers runner IPs with 429 for minutes at a time. A Control
+      # Plane that has .github/ci-maven-settings.xml resolves through Google's
+      # mirror of Maven Central instead; one without it resolves from Central.
+      # The mirror is not a cache: it serves the files Central serves, and
+      # nothing carries over from one run, or one ref, to the next, so the
+      # build still starts from a clean machine.
       - name: Build the Control Plane jar
         if: env.ARTIFACTS == 'source'
         working-directory: ControlPlane
-        run: ./mvnw -B -ntp -DskipTests package
+        run: |
+          s=()
+          if [ -f .github/ci-maven-settings.xml ]; then s=(-s .github/ci-maven-settings.xml); fi
+          ./mvnw -B -ntp "${s[@]}" -DskipTests package
 
       - name: Build the Gateway binary
         if: env.ARTIFACTS == 'source'
