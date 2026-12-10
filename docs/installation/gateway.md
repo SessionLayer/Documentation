@@ -41,21 +41,15 @@ unready or draining before the pod stops listening.
 
 ## Get the image
 
-> **Warning:** the `ghcr.io/sessionlayer/*` packages are private. An
-> unauthenticated `docker pull` fails, and so does everything downstream
-> of it: `docker buildx imagetools inspect` cannot resolve a digest,
-> `cosign verify` and `gh attestation verify` cannot reach the manifest,
-> and any `--set image.digest="$DIGEST"` gets an empty variable. Until the
-> packages are made public, building from source (below) is the path that
-> works. The commands below are correct and are what to run once you have
-> registry access.
+The commands on this page use `TAG`, the release you install. Set it once, in
+the shell you run them from:
 
 ```bash
-docker pull ghcr.io/sessionlayer/gateway:v0.0.2
+TAG=v1.0.0-rc.1
+docker pull "ghcr.io/sessionlayer/gateway:$TAG"
 ```
 
-`v0.0.2` is the release tag; substitute the one you are installing. There is no
-`:latest`. The image is a `linux/amd64` + `linux/arm64` index, runs as uid
+There is no `:latest`. The image is a `linux/amd64` + `linux/arm64` index, runs as uid
 65532 with no shell in the final layer, and writes only to
 `/var/lib/sessionlayer-gateway`, so it needs nothing beyond a
 `readOnlyRootFilesystem: true` pod and that one volume.
@@ -64,13 +58,17 @@ Verify it before you run it. The signature and the provenance sit in the
 registry beside the image:
 
 ```bash
-DIGEST=$(docker buildx imagetools inspect ghcr.io/sessionlayer/gateway:v0.0.2 \
+DIGEST=$(docker buildx imagetools inspect "ghcr.io/sessionlayer/gateway:$TAG" \
   --format '{{json .Manifest}}' | jq -r .digest)
 
 cosign verify "ghcr.io/sessionlayer/gateway@$DIGEST" \
-  --certificate-identity "https://github.com/SessionLayer/Gateway/.github/workflows/release.yml@refs/tags/v0.0.2" \
+  --certificate-identity "https://github.com/SessionLayer/Gateway/.github/workflows/release.yml@refs/tags/$TAG" \
   --certificate-oidc-issuer "https://token.actions.githubusercontent.com"
+```
 
+Then the provenance, which needs the GitHub CLI, logged in:
+
+```bash
 gh attestation verify "oci://ghcr.io/sessionlayer/gateway@$DIGEST" \
   --repo SessionLayer/Gateway
 ```
@@ -80,14 +78,19 @@ bytes and the manifest that names it looks unchanged.
 [Supply chain](../security/supply-chain.md) covers reading the image's SBOM and
 the rest of the release evidence.
 
-Building from source stays supported, and then your build is your provenance:
+Building from source stays supported, and then your build is your provenance.
+Build the binary the way the release does: `scripts/release-build.sh` compiles
+it inside a digest-pinned Rust image, so it needs only Docker and git, and
+writes `dist/linux-amd64/sessionlayer-gateway`. `deploy/Dockerfile` compiles
+nothing. It copies that binary into the image, so run the build script first:
 
 ```bash
-git clone https://github.com/SessionLayer/Gateway.git
+git clone --depth 1 --branch "$TAG" https://github.com/SessionLayer/Gateway.git
 cd Gateway
+scripts/release-build.sh dist amd64
 docker build -f deploy/Dockerfile -t sessionlayer-gateway .
-# bare-metal alternative (Rust 1.97 toolchain + protoc):
-# cargo build --release -p gateway && sudo install target/release/sessionlayer-gateway /usr/local/bin/sessionlayer-gateway
+# bare-metal alternative: install the same binary
+# sudo install dist/linux-amd64/sessionlayer-gateway /usr/local/bin/sessionlayer-gateway
 ```
 
 > **Note:** building from a clone means you run whatever the checkout contains.

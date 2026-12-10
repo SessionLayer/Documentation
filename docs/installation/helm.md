@@ -13,14 +13,16 @@ every upgrade to every other.
 | Dashboard | `oci://ghcr.io/sessionlayer/charts/sessionlayer-dashboard` | `deploy/helm/sessionlayer-dashboard` in [SessionLayer/Dashboard](https://github.com/SessionLayer/Dashboard) |
 
 Every release pushes its chart to `oci://ghcr.io/sessionlayer/charts/<chart>`
-and signs it with the release workflow's identity. The chart version is the
-release version without the `v` (`1.0.0`). Verify the chart's signature before
-you install it ([Supply chain](../security/supply-chain.md) shows how), then
-install that version, for example:
+and signs it with the release workflow's identity. The commands on this page
+use `TAG`, the release you install, and the chart version is that tag without
+the `v`, `${TAG#v}`. Verify the chart's signature before you install it
+([Supply chain](../security/supply-chain.md) shows how), then install that
+version, for example:
 
 ```bash
+TAG=v1.0.0-rc.1
 helm install gateway oci://ghcr.io/sessionlayer/charts/sessionlayer-gateway \
-  --version 1.0.0 -f values.yaml
+  --version "${TAG#v}" -f values.yaml
 ```
 
 The commands on this page install from a checkout of the repository at the
@@ -137,14 +139,8 @@ Every chart takes `image.repository`, `image.tag` and `image.digest`. An empty
 tag resolves to the chart's `appVersion`, which is the component release the
 chart was published for. A digest wins over a tag whenever both are set:
 
-> **Warning:** the `ghcr.io/sessionlayer/*` packages are private, so the
-> `imagetools inspect` below returns nothing and `$DIGEST` is empty. Until they
-> are public, build each image yourself, push it to a registry your cluster
-> pulls from, and set `image.repository` and `image.digest` to that. Every
-> component's installation page covers its own build.
-
 ```bash
-DIGEST=$(docker buildx imagetools inspect ghcr.io/sessionlayer/controlplane:v0.0.2 \
+DIGEST=$(docker buildx imagetools inspect "ghcr.io/sessionlayer/controlplane:$TAG" \
   --format '{{json .Manifest}}' | jq -r .digest)
 
 helm upgrade --install cp deploy/helm/sessionlayer-controlplane \
@@ -226,10 +222,6 @@ set `hardening.landlock.enabled` and `hardening.seccomp.mode` in the file.
 ```bash
 helm lint deploy/helm/sessionlayer-controlplane \
   -f deploy/helm/sessionlayer-controlplane/ci/production-values.yaml
-
-helm template cp deploy/helm/sessionlayer-controlplane \
-  -f deploy/helm/sessionlayer-controlplane/ci/production-values.yaml \
-  | kubeconform -strict -summary
 ```
 
 ```console
@@ -237,6 +229,20 @@ helm template cp deploy/helm/sessionlayer-controlplane \
 [INFO] Chart.yaml: icon is recommended
 
 1 chart(s) linted, 0 chart(s) failed
+```
+
+Optional: schema-check the rendered manifests against the Kubernetes API as
+well. This needs [kubeconform](https://github.com/yannh/kubeconform), an
+optional tool ([Requirements](requirements.md#tools)) that fetches the
+Kubernetes schemas when it runs:
+
+```bash
+helm template cp deploy/helm/sessionlayer-controlplane \
+  -f deploy/helm/sessionlayer-controlplane/ci/production-values.yaml \
+  | kubeconform -strict -summary
+```
+
+```console
 Summary: 6 resources found parsing stdin - Valid: 6, Invalid: 0, Errors: 0, Skipped: 0
 ```
 
@@ -258,7 +264,9 @@ Summary: 6 resources found parsing stdin - Valid: 6, Invalid: 0, Errors: 0, Skip
 > A clean lint tells you the chart's structure and schema are sound and tells
 > you nothing about whether it would refuse an unsafe install. `helm template`
 > is the command that fails on a missing credential, which is why both are run
-> above and why neither substitutes for the other.
+> above and why neither substitutes for the other. Without kubeconform, run
+> `helm template` on its own, as in
+> [Nothing installs with a working credential](#nothing-installs-with-a-working-credential).
 
 Each chart's `ci/` directory holds the values file it is linted and
 schema-checked against, with every optional path switched on. Start from it

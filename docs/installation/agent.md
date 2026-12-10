@@ -210,21 +210,15 @@ sessionlayer-agent` renews the identity at once; SIGHUP reloads nothing else.
 
 ## Run it in a container
 
-> **Warning:** the `ghcr.io/sessionlayer/*` packages are private. An
-> unauthenticated `docker pull` fails, and so does everything downstream
-> of it: `docker buildx imagetools inspect` cannot resolve a digest,
-> `cosign verify` and `gh attestation verify` cannot reach the manifest,
-> and any `--set image.digest="$DIGEST"` gets an empty variable. Until the
-> packages are made public, the verified release binary above, or building
-> the image from `deploy/Dockerfile` is the path that works. The commands
-> below are correct and are what to run once you have registry access.
+The commands in this section use `TAG`, the release you install. Set it once,
+in the shell you run them from:
 
 ```bash
-docker pull ghcr.io/sessionlayer/agent:v0.0.2
+TAG=v1.0.0-rc.1
+docker pull "ghcr.io/sessionlayer/agent:$TAG"
 ```
 
-`v0.0.2` is the release tag; substitute the one you are installing. There is no
-`:latest`. The image is a `linux/amd64` + `linux/arm64` index with no shell in
+There is no `:latest`. The image is a `linux/amd64` + `linux/arm64` index with no shell in
 the final layer and a numeric `USER 65532`, so `runAsNonRoot` can enforce it
 without an `/etc/passwd` lookup. `/var/lib/sessionlayer-agent` is the only path
 the process writes, which is what makes a read-only root filesystem hold.
@@ -233,13 +227,17 @@ Verify it before you run it, the same way and against the same identity as the
 binary:
 
 ```bash
-DIGEST=$(docker buildx imagetools inspect ghcr.io/sessionlayer/agent:v0.0.2 \
+DIGEST=$(docker buildx imagetools inspect "ghcr.io/sessionlayer/agent:$TAG" \
   --format '{{json .Manifest}}' | jq -r .digest)
 
 cosign verify "ghcr.io/sessionlayer/agent@$DIGEST" \
-  --certificate-identity "https://github.com/SessionLayer/Agent/.github/workflows/release.yml@refs/tags/v0.0.2" \
+  --certificate-identity "https://github.com/SessionLayer/Agent/.github/workflows/release.yml@refs/tags/$TAG" \
   --certificate-oidc-issuer "https://token.actions.githubusercontent.com"
+```
 
+Then the provenance, which needs the GitHub CLI, logged in:
+
+```bash
 gh attestation verify "oci://ghcr.io/sessionlayer/agent@$DIGEST" \
   --repo SessionLayer/Agent
 ```
@@ -253,9 +251,15 @@ docker run --read-only \
 ```
 
 Build your own from `deploy/Dockerfile` instead if you prefer, and then your
-build is your provenance:
+build is your provenance. `deploy/Dockerfile` compiles nothing: it copies the
+binary `scripts/release-build.sh` builds inside a digest-pinned Rust image,
+which needs only Docker and git and writes `dist/linux-amd64/sessionlayer-agent`.
+Run the build script first:
 
 ```bash
+git clone --depth 1 --branch "$TAG" https://github.com/SessionLayer/Agent.git
+cd Agent
+scripts/release-build.sh dist amd64
 docker build -f deploy/Dockerfile -t sessionlayer-agent .
 ```
 
