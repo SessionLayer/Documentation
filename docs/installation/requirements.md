@@ -9,8 +9,8 @@ evaluation that skips all of this, use the
 | Component | Runs on | Built with |
 |---|---|---|
 | Control Plane | Linux x86_64 or aarch64, Java 25 runtime | the repo's Maven wrapper (JDK 25) |
-| Gateway | Linux x86_64 or aarch64 | Rust 1.95.0 (pinned toolchain) + `protoc` |
-| Agent | Linux x86_64 or aarch64 | Rust 1.95.0 (pinned toolchain) + `protoc` |
+| Gateway | Linux x86_64 or aarch64 | Rust 1.97.1 (pinned toolchain) + `protoc` |
+| Agent | Linux x86_64 or aarch64 | Rust 1.97.1 (pinned toolchain) + `protoc` |
 | Dashboard | any static file host (it is a browser bundle) | Node 22 |
 
 The Gateway and Agent apply in-process seccomp and Landlock hardening at

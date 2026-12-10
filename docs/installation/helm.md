@@ -35,31 +35,51 @@ published one instead, replace the path with the OCI reference and add
 Every push runs `helm lint`, `helm template`, the chart's `values.schema.json`
 and `kubeconform -strict` against the Kubernetes schemas.
 
-Once, on one 2 vCPU / 8 GB machine, all four charts were also
-installed together into a `kind` cluster (v0.30.0, Kubernetes v1.34.0, one
-node) and every pod reached Ready: the Dashboard served its bundle, the Control
-Plane migrated its schema and generated its certificate authorities, the
-Gateway enrolled against it over mTLS, and the Agent DaemonSet joined and
-registered a control channel on the Gateway. `terminationGracePeriodSeconds`,
-the PodDisruptionBudgets and the NetworkPolicies were read back off the live
-objects, and the cluster's CNI enforces NetworkPolicy, so the policies were
-doing work rather than merely existing.
+The Gateway repository's `kind-install` workflow also installs all four charts
+together into a one-node `kind` cluster (kind v0.33.0, Kubernetes v1.37.0), the
+way an operator does, with every chart's NetworkPolicy on. It runs nightly, on
+Gateway pull requests that change its chart, its image build or the install harness,
+and on dispatch. Each run:
+
+- brings every pod to Ready: the Control Plane migrates its schema and
+  generates its certificate authorities, the Gateway enrolls against it over
+  mTLS, the Agent DaemonSet joins and registers a control channel on the
+  Gateway, and the Dashboard serves its bundle, `/config.js` and a CSP naming
+  the configured endpoints;
+- checks that the cluster's CNI enforces NetworkPolicy: from a pod that no
+  policy names, the Control Plane's REST port answers and its gRPC port does
+  not;
+- carries SSH sessions end to end, from the runner's `ssh` through the Gateway
+  and the Agent to the node's `sshd`, and reads each recording back from the
+  object store over HTTPS, sealed;
+- deletes the Gateway and Agent pods, then rolls the Gateway Deployment, and
+  checks that each replacement loads its identity from its volume and carries
+  the next session.
+
+The nightly and pull-request runs build each image from its repository's
+`main` and install the charts from there. Dispatched with a release tag, a run
+builds nothing. It pulls the four published images and the four published
+charts from `ghcr.io` without any registry credential, checks that each chart's
+version is the tag without its `v` and its `appVersion` the image tag, and
+installs exactly those. `tests/kind/README.md` in the Gateway repository lists
+every step.
 
 Read that for exactly what it says, and no further:
 
-- **The images were built from source and side-loaded** into the cluster with
-  `kind load docker-image`. Nothing was pulled from a registry. That install
-  says nothing about the published images or about registry access.
-- **It happened once, and the cluster was destroyed.** No CI job repeats it. A
-  change to a chart made since then is covered by the static checks and by
-  nothing else.
-- **No SSH session was carried end-to-end** through the installed platform. The
-  cluster node runs no `sshd`. Session-carrying is covered by the cross-repo
-  E2E harness, not by this.
+- **A release is installed only by a run dispatched for it.** The nightly run
+  installs what is on each repository's `main`, not a published release.
+- **Only `linux/amd64` runs.** A nightly run builds amd64 images, and a release
+  run pulls, by digest, the amd64 image each published index names. Either way
+  the runner loads the images into the kind node, so the node itself pulls
+  nothing from a registry. No arm64 image is installed.
+- **OIDC sign-in is not exercised.** The Control Plane runs with OIDC off. The
+  first admin is claimed from the bootstrap credential the pod log prints, and
+  the rest of the run uses a client-credentials token.
 - **One node, one of everything.** Topology spread, multi-zone scheduling and
-  eviction behaviour under a real PodDisruptionBudget were not exercised.
+  eviction behaviour under a real PodDisruptionBudget are not exercised.
 
-Three defects that only an install could find were fixed as a result:
+Before the workflow existed, a first install of all four charts, run once by
+hand, found three defects that only an install could find:
 the Control Plane signed API tokens with a per-process key, so at the chart's
 default two replicas a client saw roughly half its calls answered `401`; the
 Agent chart kept its mTLS identity on an `emptyDir`, so any pod restart was
@@ -69,7 +89,7 @@ NetworkPolicy could not match the Agent DaemonSet, which must run with
 
 The plain manifests under each repository's `deploy/kubernetes/` are EXAMPLE manifests for a
 deployment that does not use Helm. They are not a promised interface, their contents can change in
-any release, and they are validated statically only: they were not part of that install. The chart
+any release, and they are validated statically only: no install run applies them. The chart
 values are FROZEN.
 
 ## Nothing installs with a working credential
