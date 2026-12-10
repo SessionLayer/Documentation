@@ -32,43 +32,41 @@ provision either way.
 
 ## Get it
 
-> **Warning:** the `ghcr.io/sessionlayer/*` packages are private. An
-> unauthenticated `docker pull` fails, and so does everything downstream
-> of it: `docker buildx imagetools inspect` cannot resolve a digest,
-> `cosign verify` and `gh attestation verify` cannot reach the manifest,
-> and any `--set image.digest="$DIGEST"` gets an empty variable. Until the
-> packages are made public, building the image or the jar from source
-> (below) is the path that works. The commands below are correct and are
-> what to run once you have registry access.
+The commands on this page use `TAG`, the release you install. Set it once, in
+the shell you run them from:
 
 ```bash
-docker pull ghcr.io/sessionlayer/controlplane:v0.0.2
+TAG=v1.0.0-rc.1
+docker pull "ghcr.io/sessionlayer/controlplane:$TAG"
 ```
 
-`v0.0.2` is the release tag; substitute the one you are installing. There is no
-`:latest`. The image is a `linux/amd64` + `linux/arm64` index carrying Amazon
+There is no `:latest`. The image is a `linux/amd64` + `linux/arm64` index carrying Amazon
 Corretto's Java 25 runtime on a distroless base, so there is no shell, no package
 manager and no JDK tooling in it. `USER` is a numeric 65532, which is what lets Kubernetes
 `runAsNonRoot` enforce it without an `/etc/passwd` lookup, and `/tmp` is the
 only path the process writes.
 
-> **Note:** the image compiles its own jar from source in a build stage. That
-> jar is not the signed artifact attached to the GitHub Release, and no
-> reproducibility gate compares the two. What covers the image is the image's
-> own signature, provenance and SBOM
+> **Note:** the image runs the release jar itself. The release workflow builds
+> the jar once, attaches it to the GitHub Release, copies it into both
+> platforms' images, and checks the jar in each image against the digest it
+> built. The image's own signature, provenance and SBOM cover the image
 > ([Supply chain](../security/supply-chain.md)).
 
 Verify it before you run it. The signature and the provenance sit in the
 registry beside the image, so this needs nothing downloaded first:
 
 ```bash
-DIGEST=$(docker buildx imagetools inspect ghcr.io/sessionlayer/controlplane:v0.0.2 \
+DIGEST=$(docker buildx imagetools inspect "ghcr.io/sessionlayer/controlplane:$TAG" \
   --format '{{json .Manifest}}' | jq -r .digest)
 
 cosign verify "ghcr.io/sessionlayer/controlplane@$DIGEST" \
-  --certificate-identity "https://github.com/SessionLayer/ControlPlane/.github/workflows/release.yml@refs/tags/v0.0.2" \
+  --certificate-identity "https://github.com/SessionLayer/ControlPlane/.github/workflows/release.yml@refs/tags/$TAG" \
   --certificate-oidc-issuer "https://token.actions.githubusercontent.com"
+```
 
+Then the provenance, which needs the GitHub CLI, logged in:
+
+```bash
 gh attestation verify "oci://ghcr.io/sessionlayer/controlplane@$DIGEST" \
   --repo SessionLayer/ControlPlane
 ```
@@ -78,15 +76,19 @@ bytes and every manifest naming it looks unchanged.
 [Supply chain](../security/supply-chain.md) covers reading the image's SBOM and
 the rest of the release evidence.
 
-To run the jar directly, or to build either artifact yourself:
+To run the jar directly, or to build either artifact yourself, build the jar
+the way the release does: `scripts/release-build.sh` compiles it inside a
+digest-pinned JDK image, so it needs only Docker and git, and writes
+`dist/controlplane.jar`. `deploy/Dockerfile` compiles nothing. It copies that
+jar into the image, so run the build script first:
 
 ```bash
-git clone https://github.com/SessionLayer/ControlPlane.git
+git clone --depth 1 --branch "$TAG" https://github.com/SessionLayer/ControlPlane.git
 cd ControlPlane
-./mvnw -DskipTests package
-ls target/controlplane-*.jar
+scripts/release-build.sh dist amd64
+ls dist/controlplane.jar
 
-# or, to build the container image instead:
+# and, to build the container image around that jar:
 docker build -f deploy/Dockerfile -t sessionlayer-controlplane .
 ```
 
@@ -173,7 +175,7 @@ sessionlayer.ca.local.kek-base64=<your-kek>
 ### Plain jar (evaluation)
 
 ```bash
-java -jar target/controlplane-*.jar \
+java -jar dist/controlplane.jar \
   --spring.config.additional-location=file:/etc/sessionlayer/controlplane.properties
 ```
 

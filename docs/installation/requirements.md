@@ -34,14 +34,9 @@ container security context then carries that layer.
 | Dashboard | `ghcr.io/sessionlayer/dashboard` | `deploy/helm/sessionlayer-dashboard` |
 
 Each image is a `linux/amd64` + `linux/arm64` index carrying the release tag,
-signed and attested in the registry. Verifying one needs `cosign`, plus the
-GitHub CLI for the provenance and `docker buildx` for the SBOM
-([Supply chain](../security/supply-chain.md)).
-
-> **Warning:** these packages are private today, so an unauthenticated pull
-> fails and so does every verification step that has to reach the manifest.
-> Build from source until they are public; each component's installation page
-> has the commands, and a build you performed is its own provenance.
+signed and attested in the registry, and pulls without a registry login.
+Verifying one needs `cosign`, plus the GitHub CLI for the provenance and
+`docker buildx` for the SBOM ([Supply chain](../security/supply-chain.md)).
 
 Each chart lives in its component's repository and declares
 `kubeVersion: >=1.21.0-0`, the floor for a `policy/v1` PodDisruptionBudget.
@@ -49,6 +44,19 @@ Every chart renders a NetworkPolicy unless you turn it off, permitting only the
 peers its component talks to. That needs a CNI that enforces NetworkPolicy; on
 one that does not, the object is accepted and enforces nothing
 ([Deploy with Helm](helm.md)).
+
+## Tools
+
+The installation pages run these on the machine you install from:
+
+| Tool | Needed for |
+|---|---|
+| `git`, `curl`, `jq` | checking out a component at its release tag, the API calls, reading digests and responses |
+| Docker, with `buildx` | pulling and inspecting the images; `scripts/release-build.sh`, if you build a component yourself |
+| `cosign` | verifying image, chart and release-asset signatures |
+| GitHub CLI (`gh`), logged in | `gh attestation verify`, the provenance check |
+| `helm` 3 and `kubectl` | installing on Kubernetes |
+| `kubeconform` (optional) | schema-checking a chart's render before you apply it ([Deploy with Helm](helm.md#verify-a-render-before-you-apply-it)) |
 
 ## Backing services
 

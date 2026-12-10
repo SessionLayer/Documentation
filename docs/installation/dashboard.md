@@ -12,15 +12,22 @@ identity provider, and the object store that serves signed recording URLs.
 
 Prerequisites:
 
-- [ ] Node 22 to build (see `.nvmrc` in the repo)
 - [ ] a running [Control Plane](control-plane.md) on HTTPS
 - [ ] an OIDC client registered for the Dashboard at your IdP
-- [ ] something to serve static files that can set response headers
+- [ ] Docker or Kubernetes to run the published image, or, to serve the
+      bundle from your own static host, Node 22 to build it (see `.nvmrc` in
+      the repo) and something that can set response headers
 
 ## Build
 
+The published image needs no build: it reads its endpoints when it starts
+([Run the published image](#run-the-published-image)). Build the bundle
+yourself only to serve it from a static host or your own reverse proxy, where
+the endpoints are baked in at build time. `TAG` is the release you build:
+
 ```bash
-git clone https://github.com/SessionLayer/Dashboard.git
+TAG=v1.0.0-rc.1
+git clone --depth 1 --branch "$TAG" https://github.com/SessionLayer/Dashboard.git
 cd Dashboard
 npm ci
 VITE_CP_BASE_URL=https://cp.example.com \
@@ -30,10 +37,9 @@ npm run build
 ls dist/
 ```
 
-The endpoints are baked in at build time. `VITE_OIDC_AUTHORIZE_ENDPOINT`,
-`VITE_OIDC_TOKEN_ENDPOINT`, `VITE_OIDC_REDIRECT_URI`, and `VITE_OIDC_SCOPE`
-override the conventional defaults derived from the issuer when your IdP needs
-them.
+`VITE_OIDC_AUTHORIZE_ENDPOINT`, `VITE_OIDC_TOKEN_ENDPOINT`,
+`VITE_OIDC_REDIRECT_URI`, and `VITE_OIDC_SCOPE` override the conventional
+defaults derived from the issuer when your IdP needs them.
 
 > **Note:** the build fails if any credential-bearing endpoint
 > (`VITE_CP_BASE_URL`, the `VITE_OIDC_*` endpoints) is a non-localhost `http://`
@@ -49,7 +55,7 @@ header set is the contract, any server that emits it is fine.
 | Asset | Use it when |
 |---|---|
 | `deploy/nginx.conf` + `deploy/security-headers.conf` | you run your own TLS-terminating reverse proxy; replace the three `__CP_ORIGIN__` / `__OIDC_ORIGIN__` / `__OBJECT_STORE_ORIGIN__` placeholders in `security-headers.conf` yourself |
-| `deploy/Dockerfile` | you want a container: builds `dist/`, serves via nginx, and renders those same placeholders from `SL_CSP_CONNECT_SRC` at container start, onto a tmpfs rather than back into `/etc/nginx`, so a read-only root filesystem holds |
+| `deploy/Dockerfile` | you want a container: the published image is this file's build. It serves the release bundle via nginx and, at container start, fills those same placeholders from the endpoints it reads (`SL_*` variables), onto a tmpfs rather than back into `/etc/nginx`, so a read-only root filesystem holds |
 | `deploy/_headers` | a static host (Netlify / Cloudflare Pages): the header set uses `REPLACE-*` tokens that your deploy pipeline must substitute before publishing, since these hosts cannot template from an environment at request time |
 
 The set includes a strict CSP (`script-src 'self'`, no inline anything), HSTS
@@ -69,69 +75,60 @@ violations.
 
 > **Warning:** `connect-src` must list all three origins: the Control Plane,
 > the OIDC token endpoint, and the object store. Omit one and the matching flow
-> breaks: data loads, login, or recording replay respectively. Unset
-> `SL_CSP_CONNECT_SRC` fails closed to `'self'` only. Recording replay fetches
-> the still-encrypted object directly from the signed URL, never through the
-> API, which is exactly why the object-store origin appears here and why no
-> bearer token ever reaches the object store.
+> breaks: data loads, login, or recording replay respectively. The container
+> derives the list from the endpoints it is given, so name the object store
+> there too. Recording replay fetches the still-encrypted object directly from
+> the signed URL, never through the API, which is exactly why the object-store
+> origin appears here and why no bearer token ever reaches the object store.
 
 ## Run the published image
 
-> **Warning:** the `ghcr.io/sessionlayer/*` packages are private. An
-> unauthenticated `docker pull` fails, and so does everything downstream
-> of it: `docker buildx imagetools inspect` cannot resolve a digest,
-> `cosign verify` and `gh attestation verify` cannot reach the manifest,
-> and any `--set image.digest="$DIGEST"` gets an empty variable. Until the
-> packages are made public, building your own image (below), which every
-> real deployment needs anyway is the path that works. The commands below
-> are correct and are what to run once you have registry access.
+The commands from here on use `TAG`, the release you install. Set it in the
+shell you run them from:
 
 ```bash
-docker pull ghcr.io/sessionlayer/dashboard:v0.0.2
+TAG=v1.0.0-rc.1
+docker pull "ghcr.io/sessionlayer/dashboard:$TAG"
 ```
 
-`v0.0.2` is the release tag; substitute the one you are installing. There is no
-`:latest`. The image is a `linux/amd64` + `linux/arm64` index serving `dist/`
-behind unprivileged nginx, on port 8080 as a numeric uid 101, with `/tmp` its
-only writable path.
+There is no `:latest`. The image is a `linux/amd64` + `linux/arm64` index serving the
+release bundle behind unprivileged nginx, on port 8080 as a numeric uid 101,
+with `/tmp` its only writable path.
 
-> **Warning:** the published image is an evaluation artifact and cannot be
-> repointed. Vite inlines the endpoints into the bundle at build time, and the
-> release build passes no `VITE_*` values, so that image talks to
-> `http://localhost:8080` and to no identity provider. Nothing you set at
-> runtime changes it: there is no environment variable, no config file, and no
-> mount that moves those endpoints once the bundle is built.
+The image bakes in no endpoint. At start it reads them from the environment,
+writes them where the bundle reads them, and derives the CSP `connect-src`
+from the same values, so one published image serves any deployment:
 
-Building your own image, with your own endpoints, is the supported path for
-every real deployment:
+| Variable | Required | Notes |
+|---|---|---|
+| `SL_CP_BASE_URL` | yes | the Control Plane REST API |
+| `SL_OIDC_ISSUER` | | the authorize and token endpoints are derived from it |
+| `SL_OIDC_CLIENT_ID` | | defaults to `sessionlayer-dashboard` |
+| `SL_OIDC_AUTHORIZE_ENDPOINT`, `SL_OIDC_TOKEN_ENDPOINT` | | for an issuer that does not use the conventional paths |
+| `SL_OIDC_REDIRECT_URI` | | defaults to the console's own origin + `/auth/callback` |
+| `SL_OIDC_SCOPE` | | defaults to `openid profile email` |
+| `SL_OBJECT_STORE_ORIGIN` | | the object store's origin, space-separated if there are several |
 
-```bash
-docker build -f deploy/Dockerfile \
-  --build-arg VITE_CP_BASE_URL=https://cp.example.com \
-  --build-arg VITE_OIDC_ISSUER=https://idp.example.com \
-  --build-arg VITE_OIDC_CLIENT_ID=sessionlayer-dashboard \
-  -t sessionlayer-dashboard .
-```
-
-Push that to a registry your cluster pulls from and deploy it by digest, the
-same way you would the published one. Runtime configuration, where the
-container reads its endpoints from the environment at start instead, does not
-exist yet.
-
-`SL_CSP_CONNECT_SRC` is the one value that is genuinely runtime: it is
-substituted into the served response headers at container start, so it belongs
-to the deployment rather than to the build.
+Every endpoint must be `https://` unless its host is loopback. A value that
+breaks that rule, or a missing `SL_CP_BASE_URL`, stops the container with the
+reason, rather than serve a console that reaches nothing. `SL_CSP_CONNECT_SRC`
+and the build-time `VITE_*` names are refused the same way: `connect-src` is
+derived, and a `VITE_*` value has no effect on a built bundle.
 
 Verify it before you run it:
 
 ```bash
-DIGEST=$(docker buildx imagetools inspect ghcr.io/sessionlayer/dashboard:v0.0.2 \
+DIGEST=$(docker buildx imagetools inspect "ghcr.io/sessionlayer/dashboard:$TAG" \
   --format '{{json .Manifest}}' | jq -r .digest)
 
 cosign verify "ghcr.io/sessionlayer/dashboard@$DIGEST" \
-  --certificate-identity "https://github.com/SessionLayer/Dashboard/.github/workflows/release.yml@refs/tags/v0.0.2" \
+  --certificate-identity "https://github.com/SessionLayer/Dashboard/.github/workflows/release.yml@refs/tags/$TAG" \
   --certificate-oidc-issuer "https://token.actions.githubusercontent.com"
+```
 
+Then the provenance, which needs the GitHub CLI, logged in:
+
+```bash
 gh attestation verify "oci://ghcr.io/sessionlayer/dashboard@$DIGEST" \
   --repo SessionLayer/Dashboard
 ```
@@ -139,13 +136,27 @@ gh attestation verify "oci://ghcr.io/sessionlayer/dashboard@$DIGEST" \
 ```bash
 docker run -d -p 8443:8080 \
   --read-only --tmpfs /tmp \
-  -e SL_CSP_CONNECT_SRC="https://cp.example.com https://idp.example.com https://s3.example.com" \
+  -e SL_CP_BASE_URL=https://cp.example.com \
+  -e SL_OIDC_ISSUER=https://idp.example.com \
+  -e SL_OBJECT_STORE_ORIGIN=https://s3.example.com \
   "ghcr.io/sessionlayer/dashboard@$DIGEST"
 ```
 
-Deploy `$DIGEST`, not the tag, whether it is the published image or your own
-pushed to your own registry. [Supply chain](../security/supply-chain.md) covers
-reading the image's SBOM and the rest of the release evidence.
+Deploy `$DIGEST`, not the tag. [Supply chain](../security/supply-chain.md)
+covers reading the image's SBOM and the rest of the release evidence.
+
+To build the image yourself, build the bundle the way the release does first:
+`scripts/release-build.sh` builds it inside a digest-pinned Node image, which
+needs only Docker and git, and writes `dist/dashboard-dist.tgz`.
+`deploy/Dockerfile` builds no bundle; it unpacks that tarball. It takes no
+endpoint either, so the result is configured exactly like the published image:
+
+```bash
+git clone --depth 1 --branch "$TAG" https://github.com/SessionLayer/Dashboard.git
+cd Dashboard
+scripts/release-build.sh dist amd64
+docker build -f deploy/Dockerfile -t sessionlayer-dashboard .
+```
 
 ## Deploy on Kubernetes
 
@@ -156,26 +167,20 @@ Secret beyond `imagePullSecrets`, because the bundle holds no credential:
 ```bash
 helm install dashboard deploy/helm/sessionlayer-dashboard \
   --namespace sessionlayer \
-  --set image.repository=registry.example.com/sessionlayer/dashboard \
   --set image.digest="$DIGEST" \
-  --set 'csp.connectSrc={https://cp.example.com,https://idp.example.com,https://s3.example.com}'
+  --set endpoints.cpBaseUrl=https://cp.example.com \
+  --set endpoints.oidcIssuer=https://idp.example.com \
+  --set 'endpoints.objectStoreOrigins={https://s3.example.com}'
 ```
 
-Replace `registry.example.com/sessionlayer/dashboard` with the image you built
-above, and `$DIGEST` with its digest. The chart refuses to render while
-`image.repository` is the published one, because that bundle calls
-`http://localhost:8080` and no value moves it. To look at the published image
-anyway, add `--set image.allowUnconfiguredBuild=true` and reach the Control
-Plane through `kubectl port-forward` on port 8080.
-
-`csp.connectSrc` is the header value discussed above, and empty collapses
-`connect-src` to `'self'`. That is the fail-closed direction: a single-origin
-deployment behind one reverse proxy needs nothing here, and every other
-deployment gets a visible failure rather than a quiet widening.
-
-`image.digest` carries more weight here than for the other three components.
-The Control Plane URL and the identity provider are compiled into the bundle,
-so the tag alone does not say which deployment an image belongs to.
+`endpoints.*` become the container's `SL_*` variables above:
+`endpoints.cpBaseUrl` is `SL_CP_BASE_URL`, `endpoints.oidcIssuer` is
+`SL_OIDC_ISSUER`, `endpoints.objectStoreOrigins` is the list
+`SL_OBJECT_STORE_ORIGIN` joins, and so on. `endpoints.cpBaseUrl` has no
+default, and the chart refuses to render without it. There is no value that
+sets `connect-src` by hand, so the policy and the endpoints cannot disagree.
+`helm upgrade` with new `endpoints.*` repoints a running Dashboard without a
+rebuild.
 
 The chart's NetworkPolicy allows egress to cluster DNS and nothing else, since
 the browser fetches the API, the identity provider and the object store

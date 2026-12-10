@@ -442,13 +442,32 @@ window; no session survives this.
 
 Stop every Control Plane instance, then drop the CA rows. The Control Plane
 self-provisions a replacement at the next gRPC server start, but only when no
-active `mtls` config row exists, so both rows have to go:
+active `mtls` config row exists, so both the config row and its key material
+have to go. The database refuses to delete the active CA of any kind, so the
+same transaction first retires it, and a refusal at any statement rolls back
+the whole of it rather than leave the config row without its key:
 
 ```bash
-psql "$CP_DSN" -c "DELETE FROM runtime.ca_key_material
-    WHERE ca_config_id IN (SELECT id FROM config.ca_config WHERE ca_kind = 'mtls')"
-psql "$CP_DSN" -c "DELETE FROM config.ca_config WHERE ca_kind = 'mtls'"
+psql "$CP_DSN" -v ON_ERROR_STOP=1 <<'SQL'
+BEGIN;
+UPDATE config.ca_config SET rotation_state = 'expired' WHERE ca_kind = 'mtls';
+DELETE FROM runtime.ca_key_material
+    WHERE ca_config_id IN (SELECT id FROM config.ca_config WHERE ca_kind = 'mtls');
+DELETE FROM config.ca_config WHERE ca_kind = 'mtls';
+COMMIT;
+SQL
 ```
+
+```text
+BEGIN
+UPDATE 1
+DELETE 1
+DELETE 1
+COMMIT
+```
+
+If an earlier attempt already deleted the key material, the first `DELETE`
+reports `DELETE 0`, and the result is the same.
 
 Start one Control Plane, then export the new trust anchor. The endpoint always
 returns the `active` CA, so a rebuild that briefly leaves more than one `mtls`
