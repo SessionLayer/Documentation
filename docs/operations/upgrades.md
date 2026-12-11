@@ -54,6 +54,10 @@ Both `--version-json` outputs have the shape of the `GET /v1/version` body.
    multiple instances, roll them one at a time behind the load balancer: the
    first upgraded instance runs the migrations at startup, and the
    not-yet-upgraded instances keep running against the expanded schema.
+   They check the schema only when they start. From 1.0.0-rc.3 on, an old
+   instance that restarts after the migration refuses to start and stays
+   down until the rollout replaces it, so finish the rollout rather than
+   restarting old instances.
 2. Gateways, one at a time, with a drain. Send SIGTERM and let the
    [drain sequence](gateway-runbook.md) finish (readiness flips, presence
    releases, live sessions get the deadline); standby Gateways pick up node
@@ -101,10 +105,11 @@ working against the new schema. Removals ("contract") ship in a later
 release, after the fleet has settled. Consequences for you:
 
 - A rolling CP upgrade needs no downtime window for schema changes.
-- Rolling back the CP binary after its migrations ran is safe within the
-  expand phase: the old version runs against the expanded schema. It does
-  not refuse a schema newer than its own, so nothing stops a rollback past a
-  contract migration either; see [Rollback](#rollback).
+- From 1.0.0-rc.3 on, a Control Plane refuses to start on a database that
+  carries a migration newer than any it ships. Rolling the CP binary back
+  after its migrations ran therefore means restoring the database; see
+  [Rollback](#rollback). Releases before 1.0.0-rc.3 only log a warning and
+  serve.
 - Back up the database right before you upgrade the Control Plane.
   Migrations are forward-only: that backup is the only way back to the old
   schema.
@@ -138,11 +143,12 @@ sessionlayer.ca.provision-timeout=PT30S
 
 ## Rollback
 
-Each component rolls back by deploying its previous release. The N-1 window
-covers the mixed state in both directions, and expand-only migrations leave
-a schema the previous Control Plane still runs on. The database is the one
-thing a rollback does not take back: undoing a migration means restoring the
-backup you took before the upgrade.
+Each component rolls back by deploying its previous release, and the N-1
+window covers the mixed state in both directions. The database is the one
+thing a rollback does not take back. When the newer release applied a
+migration, a previous Control Plane from 1.0.0-rc.3 on refuses to start on
+that database, and rolling back means restoring the backup you took before
+the upgrade, then starting the previous release.
 
 ### Before you upgrade
 
@@ -164,6 +170,13 @@ psql "$CP_DSN" -c "SELECT installed_rank, version, script, success
 
 ### Control Plane
 
+Find out whether the newer release applied a migration: run the query from
+[Before you upgrade](#before-you-upgrade) again and compare its rows with the
+ones you recorded. With no new row, deploy the previous release as below; it
+starts on the database as it is. With a new row,
+[restore the pre-upgrade database](#restore-the-pre-upgrade-database), then
+deploy the previous release.
+
 Deploy the previous release. With Helm, roll back to the revision that ran
 it; `helm history` lists each revision's chart. `cp` is the release name the
 [Helm installation](../installation/helm.md) uses:
@@ -175,27 +188,51 @@ helm rollback cp <revision> --namespace sessionlayer
 
 Replace `<revision>` with the revision whose chart is the previous release.
 
-The previous release starts on the database as the newer one left it. Its
-Flyway validation accepts an applied migration newer than any it ships, so
-it logs a warning, becomes ready and serves:
+Started on a database that carries a migration newer than any it ships, a
+Control Plane from 1.0.0-rc.3 on exits with status 1 before it serves. It
+logs one error, which names both versions and the way back:
+
+```text
+2026-12-11T20:11:26.271Z ERROR 4237 --- [controlplane] [           main] o.s.b.d.LoggingFailureAnalysisReporter   :
+
+***************************
+APPLICATION FAILED TO START
+***************************
+
+Description:
+
+refusing to start: the database schema is at version 3, newer than version 2, the latest migration this Control Plane (1.0.0-rc.3) ships. This Control Plane is older than the database: a newer release has migrated it. Run that release or a newer one, or restore the backup taken before the upgrade and start this release on it; see Rollback in the Upgrades guide (docs/operations/upgrades.md#rollback).
+
+Action:
+
+Start the release that migrated the database, or a newer one. Migrations only go forward, so this release cannot run on the schema that release left.
+
+To roll back to this release, restore the database from the backup taken before the upgrade, then start this release on it. Everything written since that backup is lost with it. The steps are under Rollback in the Upgrades guide of the SessionLayer documentation (docs/operations/upgrades.md#rollback).
+
+This Control Plane has not changed the database.
+```
+
+It leaves the database as it found it. In Kubernetes the pod goes into
+`CrashLoopBackOff`, and `kubectl logs --previous` shows that error. Restore
+the pre-upgrade database, and the same release starts.
+
+Releases before 1.0.0-rc.3 do not refuse. Their Flyway validation accepts an
+applied migration newer than any they ship, so they log a warning, become
+ready and serve on a schema they were not built for:
 
 ```text
 2026-12-11T19:12:42.893Z  WARN 1 --- [controlplane] [           main] o.f.core.internal.command.DbMigrate      : Schema "public" has a version (2) that is newer than the latest available migration (1) !
 ```
 
-The newer migrations stay applied, and a later upgrade applies nothing
-again. Within the expand phase that is the intended rollback. A contract
-migration (a removal) is different: the previous release reads what it
-removed, yet it still starts, because nothing checks the schema against it.
-To roll back past a contract migration, restore the database instead.
+Restore the database before you roll back to one of them as well.
 
 ### Restore the pre-upgrade database
 
-Restore the backup when the previous Control Plane must not run on the newer
-schema, or when the newer release wrote data you need gone. Everything
-written after the backup is lost with it: sessions, audit events (your SIEM
-keeps its copy) and recording metadata. Recording objects stay in the WORM
-store.
+Restore the backup when the newer release applied a migration, which the
+previous Control Plane does not start on, or when the newer release wrote
+data you need gone. Everything written after the backup is lost with it:
+sessions, audit events (your SIEM keeps its copy) and recording metadata.
+Recording objects stay in the WORM store.
 
 1. Follow [Restore the Control Plane's database](disaster-recovery.md#restore-the-control-planes-database).
    At its step 4, start the previous release, never the newer one: the
