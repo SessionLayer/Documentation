@@ -259,6 +259,24 @@ Impact: users behind one NAT share a bucket and can exhaust it for each other.
 Workaround: raise `sessionlayer.auth.otp-verify.max` for a large NAT. See
 [Control Plane configuration](reference/config-control-plane.md).
 
+### Pre-authentication limits can be filled from many source addresses
+
+The Gateway limits SSH connections that have not authenticated yet, the way OpenSSH's
+`MaxStartups` and `PerSourceMaxStartups` do. New ones are dropped at random from
+`ssh.max_startups.begin` (64), all are dropped at `ssh.max_startups.full` (256), and one source
+netblock (`ssh.per_source_netblock_size`: an IPv4 /32, an IPv6 /64) holds at most
+`ssh.per_source_max_startups` (10). Each is closed after `ssh.handshake_timeout_secs` (10).
+
+Impact: an attacker with enough source netblocks, about 26 IPv4 addresses or one IPv6 /56,
+can keep the global limit full and refuse new logins while the attack lasts. Established
+sessions are not affected, and nothing is accessed. This is a bounded denial of service, the
+same trade-off OpenSSH makes.
+
+Workaround: put the SSH port behind network-level rate limiting or a firewall that limits
+connections per source, restrict it with `ssh.source_ip_allowlist` where clients come from
+known networks, and tune the limits for your load. See
+[Gateway configuration](reference/config-gateway.md).
+
 ### No automated credential rotation, and no break-glass FIDO2 attestation
 
 Service-account credentials rotate by overlap only, and break-glass security keys are not checked
@@ -332,11 +350,16 @@ a session in a staging deployment.
 
 ### The pre-GA soak is reduced-scale
 
-The 7-day soak ran on a single 2-CPU, 7 GB host using kind. It shows stability and the lock,
-quarantine, Control Plane kill and drain drills under a small synthetic load.
+The pre-GA soak ran on a single 2-CPU, 7 GB host using kind, for 48 hours with the Control
+Plane's time-driven lifecycles accelerated: identity certificates of 2 hours instead of 24, and
+faster reapers and scheduled jobs. That gave more certificate renewals and drill rounds than 7
+days at the defaults. It shows stability and the lock, quarantine, Control Plane kill and drain
+drills under a small synthetic load.
 
 Impact: it does not show production-scale capacity, behaviour across real failure domains, or
-performance.
+performance. Its session volume is that of 48 hours at the small load, and memory and storage
+growth were judged by their trend, so a leak that appears only after several days at that rate
+would not have shown.
 
 Workaround: run your own load and failure tests at your scale before production. See
 [Capacity planning](operations/capacity-planning.md).
