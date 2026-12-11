@@ -121,7 +121,7 @@ psql "$CP_DSN" -c "UPDATE runtime.audit_event SET prev_hash = repeat('0',64)
 
 ```text
 ERROR:  runtime.audit_event is append-only: UPDATE is not permitted
-CONTEXT:  PL/pgSQL function runtime.audit_event_immutable() line 2 at RAISE
+CONTEXT:  PL/pgSQL function runtime.audit_event_immutable() line 3 at RAISE
 ```
 
 Before any Control Plane is up, check the restored stream's linkage in SQL:
