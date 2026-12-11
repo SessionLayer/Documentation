@@ -443,9 +443,11 @@ window; no session survives this.
 Stop every Control Plane instance, then drop the CA rows. The Control Plane
 self-provisions a replacement at the next gRPC server start, but only when no
 active `mtls` config row exists, so both the config row and its key material
-have to go. The database refuses to delete the active CA of any kind, so the
-same transaction first retires it, and a refusal at any statement rolls back
-the whole of it rather than leave the config row without its key:
+have to go. The database refuses to delete the active CA of any kind or its key
+material, and refuses `TRUNCATE` on either table, so the same transaction first
+retires the CA to `expired`, after which both deletes pass. A refusal at any
+statement rolls back the whole of it rather than leave the config row without
+its key:
 
 ```bash
 psql "$CP_DSN" -v ON_ERROR_STOP=1 <<'SQL'

@@ -636,6 +636,12 @@ curl -s -X POST https://cp.example.com/v1/cas/$INCOMING_CA_ID/promote \
 > This gap is a documented accepted risk: the platform trusts you to finish
 > distribution.
 
+A promote is a `409` when the incoming CA has no key material, which only a
+delete run as the database owner can cause. The database refuses to promote a
+CA without its key, so the kind's current CA keeps signing, and a retry is
+refused the same way. The `detail` names the way out: abandon the incoming CA
+(`DELETE /v1/cas/{caId}`) and rotate again.
+
 **4. Drain.** `POST /v1/cas/{caId}/drain` on the outgoing CA moves it to
 `expired`. Its key leaves the trusted set and the export, and certificates it
 signed stop being accepted. Remove its line from your trust files afterwards.

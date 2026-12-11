@@ -3,8 +3,9 @@
 The Control Plane keeps everything in one Postgres database, split across two schemas: `config` for
 operator-authored desired state and `runtime` for live operational state. That is 12 config tables
 and 29 runtime tables, plus the monthly range partitions of `runtime.audit_event`. The Flyway
-baseline in the ControlPlane repo, `src/main/resources/db/migration/V1__baseline.sql`, is the
-authoritative shape; this page explains it.
+migrations in the ControlPlane repo, under `src/main/resources/db/migration/`, are the
+authoritative shape: the frozen baseline `V1__baseline.sql`, and
+`V2__ca_key_material_keep_active.sql`, which adds the CA key guards. This page explains them.
 
 ## Schemas and the config/runtime split
 
@@ -281,7 +282,9 @@ stores nothing, because the key lives in a key service such as Azure Key Vault; 
 is resolved from the key service at adoption and persisted, which is what keeps `CaPublicKeyService`,
 `CaRotationService.trustedCaKeys` and `LocalCaFactory.publicAuthorizedKey` working unchanged either
 way. `ca_certificate` holds the DER X.509 CA certificate for the `mtls` kind and is NULL for SSH
-CAs.
+CAs. The key material of a kind's `active` CA cannot be deleted, and a CA is promoted to `active`
+only with its key material, so neither a delete nor a promotion leaves a kind's active CA without
+its row here ([Invariants](#invariants-triggers-and-constraints)).
 
 `runtime.ca_key_claim` records which CA kind first adopted each CA key (`key:<sha256 of the SPKI>`)
 and each key container (`container:<backend>:<id>`, such as a Vault mount), with `ca_kind`,
@@ -540,10 +543,25 @@ functions always includes `PUBLIC EXECUTE`, and so silently does nothing.
 | `ca_key_claim_no_update_delete` (`runtime.ca_key_claim_immutable()`) | `runtime.ca_key_claim`, BEFORE DELETE OR UPDATE, per row | Raises: the table is write-once. |
 | `ca_key_claim_no_truncate` (same function) | `runtime.ca_key_claim`, BEFORE TRUNCATE, per statement | Raises: the table is write-once. |
 | `ca_config_keep_active` (`config.ca_config_keep_active()`) | `config.ca_config`, BEFORE DELETE, per row | Refuses deleting the `active` CA row of a kind, so a kind always keeps a signer, whatever the caller checked first. |
+| `ca_config_no_truncate` (`config.ca_config_no_truncate()`) | `config.ca_config`, BEFORE TRUNCATE, per statement | Raises: TRUNCATE fires no row trigger, so it would skip `ca_config_keep_active`. |
+| `ca_config_active_has_key` (`config.ca_config_active_has_key()`) | `config.ca_config`, BEFORE UPDATE, per row | Refuses moving a row to `active` (a promotion) while the CA has no `runtime.ca_key_material` row, with `foreign_key_violation` (`23503`). A row inserted as `active`, at a first start or as a kind's first CA, is not a promotion and is not checked. |
+| `ca_key_material_keep_active` (`runtime.ca_key_material_keep_active()`) | `runtime.ca_key_material`, BEFORE DELETE, per row | Refuses deleting the key material of a CA whose `config.ca_config` row is `active`, with `restrict_violation` (`23001`). It reads that row by id `FOR SHARE`, so a delete racing an uncommitted promotion of the same CA waits for it and is then refused. The key of an `incoming`, `outgoing` or `expired` CA, or of a deleted one, stays deletable. |
+| `ca_key_material_no_truncate` (same function) | `runtime.ca_key_material`, BEFORE TRUNCATE, per statement | Raises: TRUNCATE fires no row trigger, so it would skip the delete check. |
 
 The append-only trigger stops the honest, ORM and normal-DML paths. It does not stop a role that owns
 the table or is a superuser, which is what the `cp_runtime` grants close: INSERT and SELECT only,
 with no DISABLE TRIGGER.
+
+`cp_runtime` holds neither DELETE on `runtime.ca_key_material` nor TRUNCATE on any table, so the
+delete and TRUNCATE guards from `V2__ca_key_material_keep_active.sql` bind the owner role. They stop
+an owner-role session's ordinary DML from leaving a kind's active CA without its key: in that state
+the kind's signing fails closed, and for the `mtls` kind the Control Plane does not start again.
+`ca_config_active_has_key` binds both roles, and the API answers its refusal as a `409` on the
+promote.
+
+An owner can still disable a trigger, so these guards stop mistakes, not the owner. To remove a
+kind's active CA by hand, retire it first in the same transaction, as
+[Disaster recovery](../operations/disaster-recovery.md) does for the internal mTLS CA.
 
 The prune guard and the retention ratchet compare `current_user` with the table's owner, so they bind
 `cp_runtime` and leave the owner free. Weakening retention or the WORM mode stays a database-owner
