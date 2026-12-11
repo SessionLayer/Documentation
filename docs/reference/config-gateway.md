@@ -358,7 +358,7 @@ or readiness check. Use `GET /readyz` on `ha.drain.readyz_addr` for that.
 $ sessionlayer-gateway health
 {
   "component": "SessionLayer Gateway",
-  "semver": "1.0.0-rc.2",
+  "semver": "1.0.0-rc.3",
   "protocol_range": "1.1-1.1",
   "status": "ok"
 }
@@ -370,7 +370,7 @@ $ sessionlayer-gateway health
 $ sessionlayer-gateway --version-json
 {
   "component": "SessionLayer Gateway",
-  "version": "1.0.0-rc.2",
+  "version": "1.0.0-rc.3",
   "protocols": {
     "controlPlaneGatewayGrpc": {
       "min": "1.1",

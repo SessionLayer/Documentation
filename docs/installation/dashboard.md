@@ -26,7 +26,7 @@ yourself only to serve it from a static host or your own reverse proxy, where
 the endpoints are baked in at build time. `TAG` is the release you build:
 
 ```bash
-TAG=v1.0.0-rc.2
+TAG=v1.0.0-rc.3
 git clone --depth 1 --branch "$TAG" https://github.com/SessionLayer/Dashboard.git
 cd Dashboard
 npm ci
@@ -87,7 +87,7 @@ The commands from here on use `TAG`, the release you install. Set it in the
 shell you run them from:
 
 ```bash
-TAG=v1.0.0-rc.2
+TAG=v1.0.0-rc.3
 docker pull "ghcr.io/sessionlayer/dashboard:$TAG"
 ```
 

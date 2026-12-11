@@ -21,7 +21,7 @@ version. For example, with `values.yaml` your own values file for the
 Gateway chart, holding the values [Install the Gateway](gateway.md) sets:
 
 ```bash
-TAG=v1.0.0-rc.2
+TAG=v1.0.0-rc.3
 helm install gateway oci://ghcr.io/sessionlayer/charts/sessionlayer-gateway \
   --version "${TAG#v}" -f values.yaml
 ```
