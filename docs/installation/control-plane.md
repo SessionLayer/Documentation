@@ -36,7 +36,7 @@ The commands on this page use `TAG`, the release you install. Set it once, in
 the shell you run them from:
 
 ```bash
-TAG=v1.0.0-rc.2
+TAG=v1.0.0-rc.3
 docker pull "ghcr.io/sessionlayer/controlplane:$TAG"
 ```
 
@@ -678,7 +678,7 @@ listener. Readiness, the one to gate traffic on, is
 
 ```text
 {"status":"pass"}
-{"component":"SessionLayer Control Plane","version":"1.0.0-rc.2","protocols":{"controlPlaneGatewayGrpc":{"min":"1.1","max":"1.1"},"agentGatewayWire":{"min":"1.0","max":"1.0"}}}
+{"component":"SessionLayer Control Plane","version":"1.0.0-rc.3","protocols":{"controlPlaneGatewayGrpc":{"min":"1.1","max":"1.1"},"agentGatewayWire":{"min":"1.0","max":"1.0"}}}
 {"status":"UP"}
 ```
 

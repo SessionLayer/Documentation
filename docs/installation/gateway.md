@@ -45,7 +45,7 @@ The commands on this page use `TAG`, the release you install. Set it once, in
 the shell you run them from:
 
 ```bash
-TAG=v1.0.0-rc.2
+TAG=v1.0.0-rc.3
 docker pull "ghcr.io/sessionlayer/gateway:$TAG"
 ```
 
