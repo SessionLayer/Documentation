@@ -106,8 +106,8 @@ success it prints one line, `VERIFIED sha256:<digest> identity=<identity>`. See
 ## `update`
 
 Verifies a downloaded candidate exactly like `verify` and, only if it passes, atomically installs
-it. An unverified binary is never written into place; by default a candidate older than or equal to
-the running version is refused (anti-rollback).
+it. An unverified binary is never written into place; by default a candidate older than the running
+version is refused (anti-rollback).
 
 | Flag | Type | Default | Class | Effect |
 |---|---|---|---|---|
@@ -117,7 +117,7 @@ the running version is refused (anti-rollback).
 | `--trusted-root` | path | required | EXPERIMENTAL | The pinned Sigstore trusted root. |
 | `--install-to` | path | required | EXPERIMENTAL | Where the verified binary is atomically installed. |
 | `--current-version` | string | the running Agent's version | EXPERIMENTAL | Anti-rollback floor; a candidate must be newer than or equal to it. |
-| `--allow-downgrade` | switch | off | EXPERIMENTAL | Permit installing an older or equal signed release (disables anti-rollback). |
+| `--allow-downgrade` | switch | off | EXPERIMENTAL | Permit installing an older signed release (disables anti-rollback). |
 
 ## Exit codes
 

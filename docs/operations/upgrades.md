@@ -102,9 +102,12 @@ release, after the fleet has settled. Consequences for you:
 
 - A rolling CP upgrade needs no downtime window for schema changes.
 - Rolling back the CP binary after its migrations ran is safe within the
-  expand phase: the old version runs against the expanded schema.
-- Take your normal Postgres backup before upgrading anyway; migrations are
-  forward-only.
+  expand phase: the old version runs against the expanded schema. It does
+  not refuse a schema newer than its own, so nothing stops a rollback past a
+  contract migration either; see [Rollback](#rollback).
+- Back up the database right before you upgrade the Control Plane.
+  Migrations are forward-only: that backup is the only way back to the old
+  schema.
 
 ## Renamed configuration properties
 
@@ -135,16 +138,86 @@ sessionlayer.ca.provision-timeout=PT30S
 
 ## Rollback
 
-- Control Plane and Gateway: deploy the previous release. The N-1 window
-  covers the mixed state in both directions, and Gateway drains make the
-  swap graceful.
-- Gateway configuration: an older Gateway refuses a `gateway.json` with a key
-  it does not know, so remove any key added by the newer release first, or
-  restore the file you ran the older release with.
-- Agent: the updater's anti-rollback refuses a validly-signed older release
-  by default, an attack defense, not an obstacle. For a deliberate rollback,
-  pass `--allow-downgrade` explicitly and record it in your change log, or
-  pin `--current-version` to the floor you intend.
+Each component rolls back by deploying its previous release. The N-1 window
+covers the mixed state in both directions, and expand-only migrations leave
+a schema the previous Control Plane still runs on. The database is the one
+thing a rollback does not take back: undoing a migration means restoring the
+backup you took before the upgrade.
+
+### Before you upgrade
+
+Back up the Control Plane database, and record which migrations it carries.
+`$CP_DSN` is a connection string for the database as the owner role, as in
+[Disaster recovery](disaster-recovery.md#prerequisites):
+
+```bash
+psql "$CP_DSN" -c "SELECT installed_rank, version, script, success
+    FROM flyway_schema_history ORDER BY installed_rank"
+```
+
+```text
+ installed_rank | version |      script      | success
+----------------+---------+------------------+---------
+              1 | 1       | V1__baseline.sql | t
+(1 row)
+```
+
+### Control Plane
+
+Deploy the previous release. With Helm, roll back to the revision that ran
+it; `helm history` lists each revision's chart. `cp` is the release name the
+[Helm installation](../installation/helm.md) uses:
+
+```bash
+helm history cp --namespace sessionlayer
+helm rollback cp <revision> --namespace sessionlayer
+```
+
+Replace `<revision>` with the revision whose chart is the previous release.
+
+The previous release starts on the database as the newer one left it. Its
+Flyway validation accepts an applied migration newer than any it ships, so
+it logs a warning, becomes ready and serves:
+
+```text
+2026-12-11T19:12:42.893Z  WARN 1 --- [controlplane] [           main] o.f.core.internal.command.DbMigrate      : Schema "public" has a version (2) that is newer than the latest available migration (1) !
+```
+
+The newer migrations stay applied, and a later upgrade applies nothing
+again. Within the expand phase that is the intended rollback. A contract
+migration (a removal) is different: the previous release reads what it
+removed, yet it still starts, because nothing checks the schema against it.
+To roll back past a contract migration, restore the database instead.
+
+### Restore the pre-upgrade database
+
+Restore the backup when the previous Control Plane must not run on the newer
+schema, or when the newer release wrote data you need gone. Everything
+written after the backup is lost with it: sessions, audit events (your SIEM
+keeps its copy) and recording metadata. Recording objects stay in the WORM
+store.
+
+1. Follow [Restore the Control Plane's database](disaster-recovery.md#restore-the-control-planes-database).
+   At its step 4, start the previous release, never the newer one: the
+   newer one would migrate the restored database again on its first start.
+2. Check that the restored database carries only the previous release's
+   migrations, with the query in [Before you upgrade](#before-you-upgrade).
+3. Work through that page's reconciliation sections, as after any restore.
+
+### Gateway
+
+Deploy the previous release; Gateway drains make the swap graceful. An older
+Gateway refuses a `gateway.json` with a key it does not know, so remove any
+key added by the newer release first, or restore the file you ran the older
+release with.
+
+### Agent
+
+The updater's anti-rollback refuses a validly-signed older release by
+default, an attack defense, not an obstacle. For a deliberate rollback, pass
+`--allow-downgrade` explicitly and record it in your change log, or pin
+`--current-version` to the floor you intend. A DaemonSet rolls back like it
+upgrades, by moving the image, and the verifier does not run on that path.
 
 > **Warning:** never work around a version-negotiation refusal by disabling
 > or downgrading verification anywhere in the chain. A `VERSION_REJECT` or
