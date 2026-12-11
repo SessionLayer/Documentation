@@ -20,8 +20,8 @@ Workaround: install 1.0 alongside the old deployment, re-enroll nodes and Gatewa
 
 ### No pre-1.0 protocol peers
 
-gRPC protocol 1.0 is retired. The Control Plane, Gateway and Agent speak protocol 1.1 only, and
-N-1 support starts with 1.1.
+gRPC protocol 1.0 is retired. The Control Plane, Gateway and Agent speak gRPC protocol 1.1 only,
+and N-1 support starts with 1.1.
 
 Impact: a 0.0.x Gateway or Agent cannot talk to a 1.0 Control Plane.
 
@@ -102,7 +102,8 @@ and locks, which apply at once.
 ### Agents do not report labels, and agentless node health is unknown
 
 Node labels come from the Control Plane's node policy, never from the Agent. An agentless node's
-health stays `unknown` until a session connects to it.
+health is always `unknown`, or `unhealthy` while it has no host anchor, and a session does not
+change it.
 
 Impact: you cannot target nodes by labels the node reports about itself, and the Control Plane
 holds no liveness signal for agentless nodes.
@@ -134,7 +135,8 @@ Recording is strict by default: no recording, no session. The Gateway setting
 `ssh.recorder.strict: false` turns that off.
 
 Impact: with `strict: false`, a session whose recording cannot start, or fails mid-session, runs
-unrecorded, with only a warning in the Gateway's log.
+unrecorded, with only a warning in the Gateway's log. A session the recording spool has no room for
+is still refused.
 
 Workaround: keep the default. Break-glass sessions are recorded strictly whatever the setting says.
 
@@ -151,7 +153,10 @@ separately. See [Audit events](reference/audit-events.md).
 ### A crashed Gateway's sessions keep counting against session limits
 
 A session's lease frees its slot when the Gateway ends the session. When a Gateway crashes, its
-sessions' leases stay until they lapse, at the latest at the grant's expiry.
+sessions' leases stay until they lapse: at the grant's expiry or, for a session that had run past
+its grant, up to `sessionlayer.session-limits.lease-extension` (15 minutes by default) after the
+Gateway last extended it. The Control Plane's session-lease reaper then ends those sessions as
+`abandoned`, with a `session.end` audit event.
 
 Impact: a user whose sessions ran through a crashed Gateway can hit their concurrent-session limit
 until those leases lapse.
@@ -265,7 +270,9 @@ The Gateway limits SSH connections that have not authenticated yet, the way Open
 `MaxStartups` and `PerSourceMaxStartups` do. New ones are dropped at random from
 `ssh.max_startups.begin` (64), all are dropped at `ssh.max_startups.full` (256), and one source
 netblock (`ssh.per_source_netblock_size`: an IPv4 /32, an IPv6 /64) holds at most
-`ssh.per_source_max_startups` (10). Each is closed after `ssh.handshake_timeout_secs` (10).
+`ssh.per_source_max_startups` (10). A connection that has not finished its key exchange within
+`ssh.handshake_timeout_secs` (10), or authenticated within `ssh.login_grace_secs` (120;
+`ssh.device_flow_login_grace_secs`, 300, once a device flow starts), is closed.
 
 Impact: an attacker with enough source netblocks, about 26 IPv4 addresses or one IPv6 /56,
 can keep the global limit full and refuse new logins while the attack lasts. Established
@@ -306,7 +313,8 @@ signed it. Nothing in the session path would enforce the command, and OpenSSH re
 whose critical options it will not enforce. `source-address` is enforced and stays accepted.
 
 Impact: a certificate your CA restricted to one command, such as a CI or backup key, cannot log in
-through SessionLayer. The refusal is in the decision log as `force_command_not_supported`.
+through SessionLayer. The refusal is audited as `usercert.resolve`, outcome `denied`, reason
+`force_command_not_supported`.
 
 Workaround: issue such keys a certificate without `force-command`. Grant the login only the
 capabilities it needs in a data-plane rule, for example `exec` without `shell` or port forwarding,
@@ -370,7 +378,7 @@ These ship, labelled, outside the compatibility promise: they can change or go i
 
 | Feature | Notes |
 |---|---|
-| ProxyJump (`ssh.proxy_jump.enabled`, off by default) | While enabled, `ssh -L` is unavailable, jump hops skip per-channel admission, hops are outside the connection caps, and an identity whose only access is break-glass cannot use ProxyJump: it connects without `-J`. See [Gateway configuration](reference/config-gateway.md). |
+| ProxyJump (`ssh.proxy_jump.enabled`, off by default) | Each hop is authorized against rules and locks before the Gateway asks for its host certificate. While enabled, `ssh -L` is unavailable, jump hops skip per-channel admission, hops are outside the connection caps and each gets a fresh authentication-attempt budget, and an identity whose only access is break-glass cannot use ProxyJump: it connects without `-J`. Clients must trust the host CA with an `@cert-authority` line. See [Gateway configuration](reference/config-gateway.md). |
 | OIDC back-channel logout (`POST /v1/auth/backchannel-logout`) | Under the default email identity claim, most logout tokens name no one, and the request is refused. See [Authentication](admin-guides/authentication.md). |
 | The Gateway↔Gateway relay wire protocol, and the Gateway counters `peer_relays_*`, `presence_*` and `node_unreachable` | See [Metrics](reference/metrics.md). |
 | The audit forwarder's JSON format, and the Gateway log's `outcome=` vocabulary | See [Audit](admin-guides/audit.md). |
