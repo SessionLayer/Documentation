@@ -58,8 +58,8 @@ services:
       # gateway.Dockerfile fetch its signed GitHub Release assets and verify
       # them with cosign. GW_TAG below names the same release.
       args:
-        CP_TAG: "1.0.0-rc.1"
-        CP_JAR_VERSION: "1.0.0-rc.1"
+        CP_TAG: "1.0.0-rc.2"
+        CP_JAR_VERSION: "1.0.0-rc.2"
     environment:
       SPRING_R2DBC_URL: r2dbc:postgresql://postgres:5432/sessionlayer
       SPRING_R2DBC_USERNAME: sessionlayer
@@ -102,7 +102,7 @@ services:
       context: .
       dockerfile: gateway.Dockerfile
       args:
-        GW_TAG: "1.0.0-rc.1"
+        GW_TAG: "1.0.0-rc.2"
     command: ["--config", "/state/gateway.json"]
     hostname: gw
     ports:

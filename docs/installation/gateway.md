@@ -45,7 +45,7 @@ The commands on this page use `TAG`, the release you install. Set it once, in
 the shell you run them from:
 
 ```bash
-TAG=v1.0.0-rc.1
+TAG=v1.0.0-rc.2
 docker pull "ghcr.io/sessionlayer/gateway:$TAG"
 ```
 
@@ -205,15 +205,17 @@ The token is bound to the Gateway's name; only its SHA-256 lands in the
 database:
 
 ```bash
-curl -s https://cp.example.com/v1/gateway-enrollment-tokens \
+ENROLLMENT_TOKEN=$(curl -s https://cp.example.com/v1/gateway-enrollment-tokens \
   -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
-  -d '{ "gatewayName": "gw-1", "ttlSeconds": 7200 }'
+  -d '{ "gatewayName": "gw-1", "ttlSeconds": 7200 }' | jq -er .token)
 ```
 
-The response contains the raw token exactly once. Copy it now for out-of-band
-delivery to the Gateway host. `GET /v1/gateway-enrollment-tokens` lists active
-tokens as metadata only and never returns the value again, and
+The response's `token` is the raw token, returned exactly once; the command
+keeps it in `ENROLLMENT_TOKEN`, which the Kubernetes install below passes to
+the chart. For a container or systemd Gateway, deliver it out of band to the
+Gateway host now. `GET /v1/gateway-enrollment-tokens` lists active tokens as
+metadata only and never returns the value again, and
 `DELETE /v1/gateway-enrollment-tokens/{id}` revokes an unused one.
 
 ### 3. Start it
@@ -250,8 +252,8 @@ nothing.
 than a ConfigMap, because that file carries the enrollment token. Land the
 Control Plane's CA certificate and your object store's CA certificate as
 ConfigMaps first, then install.
-`$ENROLLMENT_TOKEN` is the token step 2 returned once, and `$DIGEST` the digest
-you verified above:
+`$ENROLLMENT_TOKEN` is the token step 2 kept, `$DIGEST` the digest you
+verified above, and `worm-ca.pem` your object store's CA certificate:
 
 ```bash
 kubectl -n sessionlayer create configmap sessionlayer-bootstrap-ca \

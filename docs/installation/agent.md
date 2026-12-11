@@ -214,7 +214,7 @@ The commands in this section use `TAG`, the release you install. Set it once,
 in the shell you run them from:
 
 ```bash
-TAG=v1.0.0-rc.1
+TAG=v1.0.0-rc.2
 docker pull "ghcr.io/sessionlayer/agent:$TAG"
 ```
 
@@ -242,13 +242,41 @@ gh attestation verify "oci://ghcr.io/sessionlayer/agent@$DIGEST" \
   --repo SessionLayer/Agent
 ```
 
+The container takes the same `run` flags as the binary. The Agent splices only
+to a loopback address, and a container's loopback is not the node's, so it
+shares the node's network namespace (`--network host`) to reach the node's
+`sshd`, as the Kubernetes DaemonSet below does. Mount the Control Plane's CA
+certificate and the join token read-only, with the token readable by the
+container's uid:
+
 ```bash
-docker run --read-only \
+sudo install -d -m 0755 /etc/sessionlayer/agent
+sudo install -m 0644 cp-mtls-ca.pem /etc/sessionlayer/agent/cp-mtls-ca.pem
+sudo install -o 65532 -g 65532 -m 0400 /dev/null /etc/sessionlayer/agent/join-token
+# write the token into /etc/sessionlayer/agent/join-token
+
+docker run -d --name sessionlayer-agent \
+  --read-only \
   --user 65532:65532 \
   --security-opt no-new-privileges \
+  --network host \
   -v sl-agent-data:/var/lib/sessionlayer-agent \
-  "ghcr.io/sessionlayer/agent@$DIGEST" run ...
+  -v /etc/sessionlayer/agent:/etc/sessionlayer:ro \
+  "ghcr.io/sessionlayer/agent@$DIGEST" run \
+  --node-name web-01 \
+  --join-method token --join-token-file /etc/sessionlayer/join-token \
+  --cp-endpoint https://cp.example.com:9443 \
+  --cp-server-name cp.example.com \
+  --bootstrap-ca-file /etc/sessionlayer/cp-mtls-ca.pem \
+  --data-dir /var/lib/sessionlayer-agent \
+  --gateway-endpoint wss://gw-a.example.com:9444 \
+  --gateway-server-name gw-a
 ```
+
+The identity lives in the `sl-agent-data` volume, so a replacement container
+keeps it. Docker's restart policies cannot exempt exit codes 3 and 4 (see
+[Exit codes](#exit-codes-your-supervisor-should-know)), so the command sets
+none.
 
 Build your own from `deploy/Dockerfile` instead if you prefer, and then your
 build is your provenance. `deploy/Dockerfile` compiles nothing: it copies the
@@ -298,7 +326,7 @@ The chart keeps each Agent's identity on its node, in a `hostPath` at
 directory on every node before you install, owned by the container's uid:
 
 ```bash
-install -d -o 65532 -g 65532 -m 0700 /var/lib/sessionlayer-agent
+sudo install -d -o 65532 -g 65532 -m 0700 /var/lib/sessionlayer-agent
 ```
 
 `persistence.type` is `Directory`, so on a node without it the pod waits in
