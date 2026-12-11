@@ -17,10 +17,11 @@ and signs it with the release workflow's identity. The commands on this page
 use `TAG`, the release you install, and the chart version is that tag without
 the `v`, `${TAG#v}`. Verify the chart's signature before you install it
 ([Supply chain](../security/supply-chain.md) shows how), then install that
-version, for example:
+version. For example, with `values.yaml` your own values file for the
+Gateway chart, holding the values [Install the Gateway](gateway.md) sets:
 
 ```bash
-TAG=v1.0.0-rc.1
+TAG=v1.0.0-rc.2
 helm install gateway oci://ghcr.io/sessionlayer/charts/sessionlayer-gateway \
   --version "${TAG#v}" -f values.yaml
 ```

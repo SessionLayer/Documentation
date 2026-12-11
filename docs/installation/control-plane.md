@@ -36,7 +36,7 @@ The commands on this page use `TAG`, the release you install. Set it once, in
 the shell you run them from:
 
 ```bash
-TAG=v1.0.0-rc.1
+TAG=v1.0.0-rc.2
 docker pull "ghcr.io/sessionlayer/controlplane:$TAG"
 ```
 
@@ -174,6 +174,9 @@ sessionlayer.ca.local.kek-base64=<your-kek>
 
 ### Plain jar (evaluation)
 
+Write the `properties` blocks on this page, with your values, to
+`/etc/sessionlayer/controlplane.properties`, then start the jar you built:
+
 ```bash
 java -jar dist/controlplane.jar \
   --spring.config.additional-location=file:/etc/sessionlayer/controlplane.properties
@@ -296,7 +299,7 @@ verified before applying, for the same reason the chart takes one.
 
 ```bash
 sudo mkdir -p /opt/sessionlayer /etc/sessionlayer
-sudo cp target/controlplane-*.jar /opt/sessionlayer/controlplane.jar
+sudo cp dist/controlplane.jar /opt/sessionlayer/controlplane.jar
 sudo cp deploy/systemd/control-plane.env.example /etc/sessionlayer/control-plane.env
 sudo chmod 600 /etc/sessionlayer/control-plane.env
 # edit the file with real values, then:
@@ -651,7 +654,11 @@ concurrent cap for a fleet used only by people).
 
 ## Verify
 
-All three of these are public, so they work before any admin exists:
+All three of these are public, so they work before any admin exists. They
+reach the Control Plane on `localhost`, as the jar, Docker and systemd installs
+run it; on Kubernetes, first run
+`kubectl -n sessionlayer port-forward svc/controlplane 8080 9443` in another
+terminal:
 
 ```bash
 curl -s http://localhost:8080/v1/healthz
@@ -666,7 +673,7 @@ listener. Readiness, the one to gate traffic on, is
 
 ```text
 {"status":"pass"}
-{"component":"SessionLayer Control Plane","version":"1.0.0-alpha.1","protocols":{"controlPlaneGatewayGrpc":{"min":"1.1","max":"1.1"},"agentGatewayWire":{"min":"1.0","max":"1.0"}}}
+{"component":"SessionLayer Control Plane","version":"1.0.0-rc.2","protocols":{"controlPlaneGatewayGrpc":{"min":"1.1","max":"1.1"},"agentGatewayWire":{"min":"1.0","max":"1.0"}}}
 {"status":"UP"}
 ```
 
