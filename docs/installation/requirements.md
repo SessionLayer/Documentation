@@ -9,20 +9,23 @@ evaluation that skips all of this, use the
 | Component | Runs on | Built with |
 |---|---|---|
 | Control Plane | Linux x86_64 or aarch64, Java 25 runtime | the repo's Maven wrapper (JDK 25) |
-| Gateway | Linux x86_64 or aarch64 | Rust 1.97.1 (pinned toolchain) + `protoc` |
-| Agent | Linux x86_64 or aarch64 | Rust 1.97.1 (pinned toolchain) + `protoc` |
+| Gateway | Linux x86_64 (release binary, glibc 2.36 or later, or the image); aarch64 (the image only) | Rust 1.97.1 (pinned toolchain) + `protoc` |
+| Agent | Linux x86_64 (release binary, glibc 2.36 or later, or the image); aarch64 (the image only) | Rust 1.97.1 (pinned toolchain) + `protoc` |
 | Dashboard | any static file host (it is a browser bundle) | Node 22 |
 
 The Gateway and Agent apply in-process seccomp and Landlock hardening at
-startup. Landlock filesystem confinement needs Linux ≥ 5.13 and the network
-egress rules need Linux ≥ 6.7 (the practical floor on arm64; see the
-[hardening checklist](../security/hardening.md)). On an older kernel the
+startup. Landlock filesystem confinement needs Linux ≥ 5.13, and the Agent's
+network egress rules need Linux ≥ 6.7 (the practical floor on arm64; see the
+[hardening checklist](../security/hardening.md)). The Gateway applies no
+Landlock network rules. On an older kernel the
 missing layer degrades with a loud warning instead of refusing to start; the
 container security context then carries that layer.
 
-> **Note:** aarch64 is supported and the code is CI-checked on it; validate the
-> hardened profile on your own arm hardware before production, as the sign-off
-> E2Es ran on x86_64.
+> **Note:** the release publishes Gateway and Agent binaries for x86_64 only;
+> on aarch64, run the `linux/arm64` image. The code is CI-checked for aarch64,
+> but no test suite runs on it: validate the hardened profile on your own arm
+> hardware before production, as the sign-off E2Es ran on x86_64
+> ([Compatibility and support](../operations/compatibility.md#operating-systems-and-architectures)).
 
 ## Container images and charts
 
