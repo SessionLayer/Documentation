@@ -564,21 +564,82 @@ sessionlayer.recording.worm.tls.ca-file=/etc/sessionlayer/worm-ca/ca.pem
 ```
 
 The Control Plane's S3 client then trusts those certificates alone, and
-nothing else in the process changes, so OIDC and the cloud key services keep
-the JVM's default trust. The endpoint must be `https`: the Control Plane
-refuses to start with the bundle set and an `http` endpoint, or with a bundle
-that holds no certificate. With the Helm chart, put the bundle in a ConfigMap
-and name it in `recording.worm.tls.caBundle.existingConfigMap`, with
+nothing else in the process trusts them: the identity provider has its own
+bundle ([Identity provider behind a private CA](#identity-provider-behind-a-private-ca)),
+and the cloud key services keep the JVM's default trust. The endpoint must be
+`https`: the Control Plane refuses to start with the bundle set and an `http`
+endpoint, or with a bundle that holds no certificate.
+
+With the Helm chart, put the bundle in a ConfigMap and name it in
+`recording.worm.tls.caBundle.existingConfigMap`, with
 `recording.worm.tls.caBundle.key` naming the ConfigMap key that holds it
 (default `ca.pem`). The chart mounts it read-only at
 `/etc/sessionlayer/worm-ca/ca.pem` and sets
 `sessionlayer.recording.worm.tls.ca-file` to that path. Left empty, the
-default, the store gets the JVM's default trust too.
+default, the store gets the JVM's default trust.
 
 The customer recording public key, retention, and compliance-vs-governance
 mode are operator settings rather than properties, managed over the API at
 `/v1/operator-settings`. Configure them in
 [Session recording](../admin-guides/session-recording.md).
+
+## Identity provider behind a private CA
+
+When your IdP's TLS certificate is issued by a private CA, give the Control
+Plane a PEM bundle of the CA certificates that may issue it:
+
+```properties
+sessionlayer.oidc.tls.ca-file=/etc/sessionlayer/oidc-ca/ca.pem
+```
+
+OIDC discovery, the JWKS and the token endpoint then go through one client
+that trusts those certificates alone, with host name verification still on.
+If the discovery document names its JWKS or token endpoint on another host,
+the bundle must also hold the CA that issued that host's certificate. The
+issuer must be `https`: the Control Plane refuses to start with the bundle set
+and an `http` issuer, or with a bundle it cannot read or that holds no
+certificate.
+
+Nothing else in the process trusts the bundle. Do not replace the JVM's trust
+store through `JAVA_TOOL_OPTIONS` or `java.toolOptions` instead: every other
+outbound client would inherit it.
+
+With the Helm chart, put the bundle in a ConfigMap and name it in the chart
+values:
+
+| Value | Default | Effect |
+|---|---|---|
+| `oidc.tls.caBundle.existingConfigMap` | `""` | The ConfigMap holding the bundle. With `oidc.enabled`, the chart mounts it read-only at `/etc/sessionlayer/oidc-ca/ca.pem` and sets `sessionlayer.oidc.tls.ca-file` to that path. Empty, the IdP gets the JVM's default trust. |
+| `oidc.tls.caBundle.key` | `ca.pem` | The ConfigMap key that holds the bundle. |
+
+```bash
+kubectl -n sessionlayer create configmap idp-ca --from-file=ca.pem=idp-ca.pem
+
+helm upgrade cp deploy/helm/sessionlayer-controlplane \
+  --namespace sessionlayer \
+  --reuse-values \
+  --set oidc.tls.caBundle.existingConfigMap=idp-ca
+```
+
+Replace `idp-ca.pem` with the file holding your IdP's CA certificates.
+
+To check the trust, load the sign-in page. Its `Content-Security-Policy`
+names the origin of your IdP's authorization endpoint in `form-action` only
+once the Control Plane has read the discovery document over TLS:
+
+```bash
+curl -s -o /dev/null -D - https://cp.example.com/v1/auth/verify \
+  | grep -i '^content-security-policy'
+```
+
+```text
+Content-Security-Policy: default-src 'none'; style-src 'sha256-9AOOk2SWesi3l5iu6IS3yyFEMFgNKwcueoTfAbxe/58='; form-action 'self' https://idp.example.com; frame-ancestors 'none'; base-uri 'none'
+```
+
+`form-action 'self';` with no IdP origin means the Control Plane could not
+read the discovery document: check the bundle against the IdP's certificate
+chain, and that `networkPolicy.oidcCidrs` admits the IdP. A first sign-in then
+exercises the token endpoint and the JWKS over the same trust.
 
 ## Before production
 

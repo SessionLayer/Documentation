@@ -181,6 +181,8 @@ token cannot later revoke pins issued after it. The identity is named by the
 same rule as a sign-in, never by `sub`. Most IdPs put only `sub` and `sid` in
 a logout token, so under the default `identity-claim=email` a logout usually
 names no one and is answered `400`, which the IdP records as a failed logout.
+With OIDC off (`sessionlayer.oidc.enabled=false`), the route is not served: it
+answers `404`, as the sign-in pages do.
 
 List every live pin, or narrow to one identity with the optional `identity`
 parameter. Both calls need `user:manage`:
