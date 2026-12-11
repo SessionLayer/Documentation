@@ -66,11 +66,16 @@ cosign verify "ghcr.io/sessionlayer/gateway@$DIGEST" \
   --certificate-oidc-issuer "https://token.actions.githubusercontent.com"
 ```
 
-Then the provenance, which needs the GitHub CLI, logged in:
+Then the provenance, which needs the GitHub CLI, logged in. Pin it to the
+release workflow and the tag, the same identity `cosign verify` checks above.
+Without `--signer-workflow` and `--source-ref` the command accepts an
+attestation from any workflow in the repository:
 
 ```bash
 gh attestation verify "oci://ghcr.io/sessionlayer/gateway@$DIGEST" \
-  --repo SessionLayer/Gateway
+  --repo SessionLayer/Gateway \
+  --signer-workflow SessionLayer/Gateway/.github/workflows/release.yml \
+  --source-ref "refs/tags/$TAG"
 ```
 
 Deploy `$DIGEST`, not the tag. A registry tag can be re-pushed to different
@@ -188,11 +193,14 @@ curl -s https://cp.example.com/v1/cas/mtls/trust-anchor \
   | jq -r .pem > cp-mtls-ca.pem
 ```
 
-The response also carries `fingerprintSha256`. Check it against the copy you
-land on the Gateway host, so a substituted anchor is caught before it is
-trusted:
+The response also carries `fingerprintSha256`, the SHA-256 of the
+certificate's DER. Check it against the copy you land on the Gateway host, so a
+substituted anchor is caught before it is trusted. The two commands print the
+same hex:
 
 ```bash
+curl -s https://cp.example.com/v1/cas/mtls/trust-anchor \
+  -H "Authorization: Bearer $TOKEN" | jq -r .fingerprintSha256
 openssl x509 -in cp-mtls-ca.pem -outform der | sha256sum
 ```
 

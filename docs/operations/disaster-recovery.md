@@ -110,15 +110,18 @@ verify from the head you recorded at step 3 instead.
 > database before the new one takes a single write.
 
 There is nothing to re-seed and no repair to apply. The chain continues on
-its own, and you could not patch it even if you wanted to:
+its own, and you could not patch it even if you wanted to. The guard is a row
+trigger, so it fires on every row a statement touches; this one touches the
+head:
 
 ```bash
-psql "$CP_DSN" -c "UPDATE runtime.audit_event SET prev_hash = repeat('0',64) WHERE seq = 8412"
+psql "$CP_DSN" -c "UPDATE runtime.audit_event SET prev_hash = repeat('0',64)
+    WHERE seq = (SELECT max(seq) FROM runtime.audit_event)"
 ```
 
 ```text
 ERROR:  runtime.audit_event is append-only: UPDATE is not permitted
-CONTEXT:  PL/pgSQL function runtime.audit_event_immutable() line 2 at RAISE
+CONTEXT:  PL/pgSQL function runtime.audit_event_immutable() line 3 at RAISE
 ```
 
 Before any Control Plane is up, check the restored stream's linkage in SQL:
@@ -481,10 +484,13 @@ curl -s https://cp.example.com/v1/cas/mtls/trust-anchor \
   | jq -r .pem > cp-mtls-ca.pem
 ```
 
-Check the `fingerprintSha256` in the same response against the file you
-distribute, so a truncated copy is caught before any Gateway trusts it:
+Check the response's `fingerprintSha256` against the file you distribute, so a
+truncated copy is caught before any Gateway trusts it. The two commands print
+the same hex:
 
 ```bash
+curl -s https://cp.example.com/v1/cas/mtls/trust-anchor \
+  -H "Authorization: Bearer $TOKEN" | jq -r .fingerprintSha256
 openssl x509 -in cp-mtls-ca.pem -outform der | sha256sum
 ```
 

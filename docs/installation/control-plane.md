@@ -64,11 +64,16 @@ cosign verify "ghcr.io/sessionlayer/controlplane@$DIGEST" \
   --certificate-oidc-issuer "https://token.actions.githubusercontent.com"
 ```
 
-Then the provenance, which needs the GitHub CLI, logged in:
+Then the provenance, which needs the GitHub CLI, logged in. Pin it to the
+release workflow and the tag, the same identity `cosign verify` checks above.
+Without `--signer-workflow` and `--source-ref` the command accepts an
+attestation from any workflow in the repository:
 
 ```bash
 gh attestation verify "oci://ghcr.io/sessionlayer/controlplane@$DIGEST" \
-  --repo SessionLayer/ControlPlane
+  --repo SessionLayer/ControlPlane \
+  --signer-workflow SessionLayer/ControlPlane/.github/workflows/release.yml \
+  --source-ref "refs/tags/$TAG"
 ```
 
 Deploy `$DIGEST`, not the tag. A registry tag can be re-pushed to different
@@ -280,11 +285,11 @@ kubectl apply -n sessionlayer -f deploy/kubernetes/control-plane.yaml
 ```
 
 `deploy/kubernetes/control-plane.yaml` ships a Deployment (2 replicas), a
-Service named `controlplane`, a ConfigMap, and a PodDisruptionBudget. Its
-readiness probe polls `/actuator/health/readiness`, which does not report
-ready until Flyway and both startup jobs (CA provisioning, first-admin
-bootstrap) have finished, so a load balancer never routes to a pod
-mid-migration. Running two replicas through a rolling update can run Flyway
+Service named `controlplane`, a ServiceAccount, a ConfigMap, and a
+PodDisruptionBudget. Its readiness probe polls `/actuator/health/readiness`,
+which does not report ready until Flyway and both startup jobs (CA
+provisioning, first-admin bootstrap) have finished, so a load balancer never
+routes to a pod mid-migration. Running two replicas through a rolling update can run Flyway
 from two pods at once; this is safe by construction, since Flyway takes a
 Postgres-level lock before migrating, so the second pod's Flyway blocks, then
 finds nothing left to apply.

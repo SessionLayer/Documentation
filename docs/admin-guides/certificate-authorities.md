@@ -434,10 +434,12 @@ curl -s https://cp.example.com/v1/cas/session/public-key \
 ```
 
 ```text
-ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBExampleOnlyActiveKey= sessionlayer-session-ca
-ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBExampleOnlyIncomingKey= sessionlayer-session-ca
+ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBExampleOnlyActiveKey= session-ca
+ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBExampleOnlyIncomingKey= session-5c1f0e2a-9d47-4b83-a6e2-3f8d71c04b96
 ```
 
+Each line ends in its CA's name: `session-ca` for the key the Control Plane
+created at cold start, `session-` and a random UUID for one a rotation created.
 Write both lines into every node's `TrustedUserCAKeys` file. Once every node
 has the incoming key, promote the incoming CA: from then on the Control Plane
 signs with the KMS key. Drain the old CA once its certificates have expired.
