@@ -235,11 +235,16 @@ cosign verify "ghcr.io/sessionlayer/agent@$DIGEST" \
   --certificate-oidc-issuer "https://token.actions.githubusercontent.com"
 ```
 
-Then the provenance, which needs the GitHub CLI, logged in:
+Then the provenance, which needs the GitHub CLI, logged in. Pin it to the
+release workflow and the tag, the same identity `cosign verify` checks above.
+Without `--signer-workflow` and `--source-ref` the command accepts an
+attestation from any workflow in the repository:
 
 ```bash
 gh attestation verify "oci://ghcr.io/sessionlayer/agent@$DIGEST" \
-  --repo SessionLayer/Agent
+  --repo SessionLayer/Agent \
+  --signer-workflow SessionLayer/Agent/.github/workflows/release.yml \
+  --source-ref "refs/tags/$TAG"
 ```
 
 The container takes the same `run` flags as the binary. The Agent splices only

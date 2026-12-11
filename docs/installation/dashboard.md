@@ -126,11 +126,16 @@ cosign verify "ghcr.io/sessionlayer/dashboard@$DIGEST" \
   --certificate-oidc-issuer "https://token.actions.githubusercontent.com"
 ```
 
-Then the provenance, which needs the GitHub CLI, logged in:
+Then the provenance, which needs the GitHub CLI, logged in. Pin it to the
+release workflow and the tag, the same identity `cosign verify` checks above.
+Without `--signer-workflow` and `--source-ref` the command accepts an
+attestation from any workflow in the repository:
 
 ```bash
 gh attestation verify "oci://ghcr.io/sessionlayer/dashboard@$DIGEST" \
-  --repo SessionLayer/Dashboard
+  --repo SessionLayer/Dashboard \
+  --signer-workflow SessionLayer/Dashboard/.github/workflows/release.yml \
+  --source-ref "refs/tags/$TAG"
 ```
 
 ```bash

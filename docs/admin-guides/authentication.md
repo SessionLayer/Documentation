@@ -316,7 +316,9 @@ libraries discover the token endpoint. With the default issuer
 `invalid_client`, and the Control Plane warns at startup.
 
 A `client_secret` credential authenticates with HTTP Basic
-(`client_secret_basic`), the account name as the user:
+(`client_secret_basic`), the account name as the user. `$CLIENT_SECRET` is the
+`clientSecret` field of the response when you issue the credential with
+`{ "credentialType": "client_secret" }`; it is returned that once:
 
 ```bash
 curl -s -u "deploy-bot:$CLIENT_SECRET" \

@@ -32,32 +32,36 @@ enrollment. This is never trust-on-first-use.
 
 Every node trusts the platform's session CA, and only the session CA, so the
 Gateway can present a per-session certificate for the resolved Linux login.
-Export the session CA's public key, in the `TrustedUserCAKeys` line format
-`sshd` expects:
+Export every key the session CA trusts, in the `TrustedUserCAKeys` line format
+`sshd` expects. Outside a rotation that is one line; during one, the node needs
+them all
+([Certificate authorities](certificate-authorities.md#export-a-ca-public-key)):
 
 ```bash
 curl -s https://cp.example.com/v1/cas/session/public-key \
   -H "Authorization: Bearer $TOKEN" \
-  | jq -r .opensshPublicKey > sessionlayer_session_ca.pub
+  | jq -r '.trusted[].opensshPublicKey' > sessionlayer_session_ca.pub
 ```
 
 ```text
-ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBExampleOnlyNotARealKey= sessionlayer-session-ca
+ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBExampleOnlyNotARealKey= session-ca
 ```
 
 The call needs `node:enroll`, the same permission the rest of this page uses.
 What it returns is public verification material: the CA's public key, never
-anything that signs with it. The same endpoint serves `host` and `user`.
+anything that signs with it. The same endpoint serves `host` and `user`. The
+comment at the end of the line is the CA's name.
 
-Check the response's `fingerprintSha256` against the file that lands on the
-node, so a substituted key is caught before any node trusts it:
+Check the `fingerprint` the response gives for each key (`.trusted[].fingerprint`,
+in the `SHA256:...` form) against the file that lands on the node, so a
+substituted key is caught before any node trusts it:
 
 ```bash
 ssh-keygen -lf sessionlayer_session_ca.pub
 ```
 
 ```text
-256 SHA256:fwIvogAKifM8FC3pF4aW27s8/5Puz7jCVLHpO4kpuv0 sessionlayer-session-ca (ECDSA)
+256 SHA256:fwIvogAKifM8FC3pF4aW27s8/5Puz7jCVLHpO4kpuv0 session-ca (ECDSA)
 ```
 
 Copy the file to each node, then enable verbose logging alongside it:
