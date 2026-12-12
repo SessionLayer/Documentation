@@ -3,7 +3,7 @@
 Notable changes to the SessionLayer documentation, by release. Versions follow
 [Semantic Versioning](https://semver.org/); release tags are `vX.Y.Z`.
 
-## 1.0.0 (unreleased)
+## 1.0.0 (2026-12-13)
 
 The documentation of SessionLayer 1.0.0: the Control Plane, Gateway, Agent and
 Dashboard `1.0.0` and the Contracts bundle `v2.0.0`. 1.0.0 is a fresh install,
@@ -70,13 +70,17 @@ the installed release candidates. These changes came out of them:
 - **Upgrades and rollback.** Rolling back after a migration, and the Agent's
   downgrade floor (#75). A Control Plane refuses a database a newer release
   migrated, and the rollback restores the pre-upgrade backup (#76).
-- **Known limitations.** Pre-authentication limits under a distributed source,
-  the one risk accepted from the security review, and the soak as it ran
-  (#71). Each entry checked against the last release candidate: the
-  pre-authentication timeouts, crashed-Gateway leases, agentless node health,
-  the spool-full refusal under `strict: false`, the force-command audit
-  record and the ProxyJump gaps are restated as 1.0.0 behaves (#33).
+- **Known limitations.** Pre-authentication limits under a distributed source
+  and the soak as it ran (#71), and the REST API ignoring unknown fields in a
+  request body (#78): the two risks accepted from the security review. Each
+  entry checked against the last release candidate: the pre-authentication
+  timeouts, crashed-Gateway leases, agentless node health, the spool-full
+  refusal under `strict: false`, the force-command audit record and the
+  ProxyJump gaps are restated as 1.0.0 behaves (#33).
 - **Compatibility.** The matrix filled from the last release candidate: the
   Kubernetes, Helm, Java and PostgreSQL versions tested, the protocol ranges,
   the Dashboard's SLREC2 reader, and the platforms each artifact ships for:
   images for amd64 and arm64, release binaries for amd64 only (#33).
+- **The guides install 1.0.0.** Every `TAG` line, the sample version outputs,
+  and the quickstart's `CP_TAG`, `CP_JAR_VERSION` and `GW_TAG` name the 1.0.0
+  release (#33).
