@@ -54,7 +54,7 @@ Both `--version-json` outputs have the shape of the `GET /v1/version` body.
    multiple instances, roll them one at a time behind the load balancer: the
    first upgraded instance runs the migrations at startup, and the
    not-yet-upgraded instances keep running against the expanded schema.
-   They check the schema only when they start. From 1.0.0-rc.3 on, an old
+   They check the schema only when they start. From 1.0.0 on, an old
    instance that restarts after the migration refuses to start and stays
    down until the rollout replaces it, so finish the rollout rather than
    restarting old instances.
@@ -105,11 +105,11 @@ working against the new schema. Removals ("contract") ship in a later
 release, after the fleet has settled. Consequences for you:
 
 - A rolling CP upgrade needs no downtime window for schema changes.
-- From 1.0.0-rc.3 on, a Control Plane refuses to start on a database that
+- From 1.0.0 on, a Control Plane refuses to start on a database that
   carries a migration newer than any it ships. Rolling the CP binary back
   after its migrations ran therefore means restoring the database; see
-  [Rollback](#rollback). Releases before 1.0.0-rc.3 only log a warning and
-  serve.
+  [Rollback](#rollback). The release candidates 1.0.0-rc.1 and rc.2 only
+  log a warning and serve.
 - Back up the database right before you upgrade the Control Plane.
   Migrations are forward-only: that backup is the only way back to the old
   schema.
@@ -146,7 +146,7 @@ sessionlayer.ca.provision-timeout=PT30S
 Each component rolls back by deploying its previous release, and the N-1
 window covers the mixed state in both directions. The database is the one
 thing a rollback does not take back. When the newer release applied a
-migration, a previous Control Plane from 1.0.0-rc.3 on refuses to start on
+migration, a previous Control Plane from 1.0.0 on refuses to start on
 that database, and rolling back means restoring the backup you took before
 the upgrade, then starting the previous release.
 
@@ -189,7 +189,7 @@ helm rollback cp <revision> --namespace sessionlayer
 Replace `<revision>` with the revision whose chart is the previous release.
 
 Started on a database that carries a migration newer than any it ships, a
-Control Plane from 1.0.0-rc.3 on exits with status 1 before it serves. It
+Control Plane from 1.0.0 on exits with status 1 before it serves. It
 logs one error, which names both versions and the way back:
 
 ```text
@@ -201,7 +201,7 @@ APPLICATION FAILED TO START
 
 Description:
 
-refusing to start: the database schema is at version 3, newer than version 2, the latest migration this Control Plane (1.0.0-rc.3) ships. This Control Plane is older than the database: a newer release has migrated it. Run that release or a newer one, or restore the backup taken before the upgrade and start this release on it; see Rollback in the Upgrades guide (docs/operations/upgrades.md#rollback).
+refusing to start: the database schema is at version 3, newer than version 2, the latest migration this Control Plane (1.0.0) ships. This Control Plane is older than the database: a newer release has migrated it. Run that release or a newer one, or restore the backup taken before the upgrade and start this release on it; see Rollback in the Upgrades guide (docs/operations/upgrades.md#rollback).
 
 Action:
 
@@ -216,9 +216,9 @@ It leaves the database as it found it. In Kubernetes the pod goes into
 `CrashLoopBackOff`, and `kubectl logs --previous` shows that error. Restore
 the pre-upgrade database, and the same release starts.
 
-Releases before 1.0.0-rc.3 do not refuse. Their Flyway validation accepts an
-applied migration newer than any they ship, so they log a warning, become
-ready and serve on a schema they were not built for:
+The release candidates 1.0.0-rc.1 and rc.2 do not refuse. Their Flyway
+validation accepts an applied migration newer than any they ship, so they log
+a warning, become ready and serve on a schema they were not built for:
 
 ```text
 2026-12-11T19:12:42.893Z  WARN 1 --- [controlplane] [           main] o.f.core.internal.command.DbMigrate      : Schema "public" has a version (2) that is newer than the latest available migration (1) !
