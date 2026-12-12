@@ -277,6 +277,22 @@ connections per source, restrict it with `ssh.source_ip_allowlist` where clients
 known networks, and tune the limits for your load. See
 [Gateway configuration](reference/config-gateway.md).
 
+### The REST API ignores unknown fields in a request body
+
+The Control Plane's REST create and update endpoints drop JSON fields they don't
+recognise instead of refusing them, although the API contract declares
+`additionalProperties: false`.
+
+Impact: a mistyped field name is lost without an error. For example, `source_cidr`
+instead of `sourceCidr` on a key pin, an OTP or a break-glass credential creates it
+without the source-address restriction you meant to set. The request still answers
+`201`.
+
+Workaround: after creating or changing a restricted credential or rule, read it back
+(`GET`) and check that every restriction is present. Use the field names exactly as in
+the [REST API reference](reference/api.md). A later release refuses unknown fields
+with `400`.
+
 ### No automated credential rotation, and no break-glass FIDO2 attestation
 
 Service-account credentials rotate by overlap only, and break-glass security keys are not checked
