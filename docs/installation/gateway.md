@@ -27,7 +27,7 @@ Prerequisites:
 | | Container (recommended) | Bare-metal / VM (systemd) |
 |---|---|---|
 | SSH port | high port (`:2222`), Service/LB maps `:22` to it | binds `:22` directly |
-| Privilege | starts non-root (uid 65532) | starts root; see [the hardened profile](#turn-on-the-hardened-profile) |
+| Privilege | starts non-root (uid 65532) | starts root, drops after bind ([the hardened profile](#turn-on-the-hardened-profile)) |
 | Assets | `deploy/helm/sessionlayer-gateway/`, or the EXAMPLE `deploy/kubernetes/gateway.yaml` | `deploy/systemd/sessionlayer-gateway.service` |
 | Filesystem | read-only rootfs + Landlock | `ProtectSystem=strict` + Landlock |
 | Egress control | the chart's `networkPolicy.*`, or the EXAMPLE `deploy/kubernetes/networkpolicy.yaml` | host firewall |
@@ -41,11 +41,11 @@ unready or draining before the pod stops listening.
 
 ## Get the image
 
-The commands on this page use `TAG`, the release you install. Set it once, in
-the shell you run them from:
+The commands on this page use `TAG`, the Gateway release you install. Set it
+once, in the shell you run them from:
 
 ```bash
-TAG=v1.0.0
+TAG=v1.0.1
 docker pull "ghcr.io/sessionlayer/gateway:$TAG"
 ```
 
@@ -415,20 +415,41 @@ other. `hardening` is a top-level key of the same `gateway.json`:
 The file is strict JSON: no comments, no trailing commas. Merge this key into
 the object you wrote above rather than keeping it in a second file.
 
-`hardening.run_as_user` is the privilege drop: a Gateway started as root binds
-its ports, then becomes that user. It is for bare metal only. In a container
-leave it out: the image already runs as uid 65532, and a Gateway that is not
-root refuses to start with `run_as_user` set.
+On bare metal, add the privilege drop to the same `hardening` object:
+`"run_as_user": "sessionlayer"`. A Gateway started as root then takes its
+listening sockets, hands `data_dir` to that user while it is still root's, and
+becomes the user before it opens `data_dir` or calls the Control Plane. The
+account has to exist. Create it, then restart:
 
-> **Warning:** in 1.0.0, do not set `run_as_user` on bare metal either. The
-> Gateway writes `data_dir`, its recording spool included, as root before the
-> drop, and after it can no longer write there, so every session is refused with
-> `session cannot start: recording unavailable`
-> ([Known limitations](../known-limitations.md#the-gateways-privilege-drop-breaks-recording-on-bare-metal)).
-> Without it, the systemd Gateway stays uid 0, confined by the unit (its
-> capability bounding set, `NoNewPrivileges=yes`, `ProtectSystem=strict`) and by
-> Landlock and seccomp. Where that is not acceptable, run the container image,
-> which starts unprivileged.
+```bash
+sudo useradd --system --home /var/lib/sessionlayer-gateway --shell /usr/sbin/nologin sessionlayer
+sudo systemctl restart sessionlayer-gateway
+```
+
+Once the Gateway is up, its log names the drop:
+
+```bash
+sudo journalctl -u sessionlayer-gateway -o cat | grep "privilege dropped"
+```
+
+```text
+2026-12-13T23:35:19.315215Z  INFO privilege dropped after binding and handing over the data directory (irreversible) uid=996 gid=996 handed_over=6 data_dir=/var/lib/sessionlayer-gateway
+```
+
+`handed_over` counts the paths that changed owner: the whole of `data_dir` on
+the first start with `run_as_user`, `0` on every start after it. `data_dir` has
+to be root's and private (`0700`, as the start block creates it) or already the
+user's; any other owner or mode stops the start. The files the config names,
+`bootstrap.ca_cert_path` and `ssh.recorder.upload_ca_pem_path`, are read after
+the drop, so the user has to be able to read them. `gateway.json` itself is
+read as root, so it can stay `0600`.
+
+> **Warning:** `run_as_user` needs Gateway 1.0.1 or later. A 1.0.0 Gateway
+> with it set refuses every session with `session cannot start: recording
+> unavailable` ([Known limitations](../known-limitations.md#gateway-100-the-privilege-drop-broke-recording-on-bare-metal)).
+
+In a container leave `run_as_user` out: the image already runs as uid 65532,
+and a Gateway that is not root refuses to start with it set.
 
 `read_only_paths` has no default, and Landlock denies whatever no rule
 allows. An empty list therefore confines the Gateway to `data_dir` alone,

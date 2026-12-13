@@ -6,14 +6,16 @@ changes or goes.
 
 ## Versions in the 1.0.0 release
 
-Every component, and its chart, is versioned `1.0.0`. The protocols between components carry their
-own versions, and the Contracts bundle that defines them is tagged `v2.0.0`. A bundle tag is not a
+Every component, and its chart, is versioned `1.0.0`, except the Gateway, at its `1.0.1` patch
+release ([Known limitations](../known-limitations.md#fixed-in-101) lists what it fixes). The
+protocols between components carry their own versions, and the Contracts bundle that defines them
+is tagged `v2.0.0`. A bundle tag is not a
 component version: the last bundle released before 1.0 was `v0.3.1`, and there is no `v1.x` bundle.
 
 | Component | Version | Chart | gRPC protocol | Agent↔Gateway wire | Recording format | REST API |
 |---|---|---|---|---|---|---|
 | Control Plane | `1.0.0` | `sessionlayer-controlplane` `1.0.0` | `1.1` | not applicable | stores each SLREC2 recording's digest and key id | serves `/v1` (OpenAPI `1.0.0`) |
-| Gateway | `1.0.0` | `sessionlayer-gateway` `1.0.0` | `1.1` | `1.0` | writes SLREC2 | client of the gRPC plane only |
+| Gateway | `1.0.1` | `sessionlayer-gateway` `1.0.1` | `1.1` | `1.0` | writes SLREC2 | client of the gRPC plane only |
 | Agent | `1.0.0` | `sessionlayer-agent` `1.0.0` | `1.1` | `1.0` | not applicable | not applicable |
 | Dashboard | `1.0.0` | `sessionlayer-dashboard` `1.0.0` | not applicable | not applicable | reads and verifies SLREC2 | client of `/v1` |
 | Contracts bundle | `v2.0.0` | not applicable | `1.1` | `1.0` | SLREC2 | OpenAPI `1.0.0` |

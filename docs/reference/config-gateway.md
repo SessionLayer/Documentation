@@ -310,7 +310,7 @@ kernel-capability gap (no Landlock LSM, no seccomp at all) degrades with a loud 
 
 | Key | Type | Default | Class | Effect |
 |---|---|---|---|---|
-| `hardening.run_as_user` | string | empty (off) | FROZEN | User to drop to after binding: bind `:22` as root, run unprivileged. A name or bare numeric uid. Requested-but-not-root fails closed. In 1.0.0 a Gateway with it set refuses every session ([Known limitations](../known-limitations.md#the-gateways-privilege-drop-breaks-recording-on-bare-metal)). |
+| `hardening.run_as_user` | string | empty (off) | FROZEN | User to drop to after binding: bind `:22` as root, run unprivileged. A name or bare numeric uid. Requested-but-not-root fails closed. Needs 1.0.1 or later: a 1.0.0 Gateway with it set refuses every session ([Known limitations](../known-limitations.md#gateway-100-the-privilege-drop-broke-recording-on-bare-metal)). |
 | `hardening.run_as_group` | string | empty | FROZEN | Group to drop to; empty uses the resolved user's primary group. |
 | `hardening.disable_coredumps` | boolean | `true` | FROZEN | Disables coredumps (`PR_SET_DUMPABLE=0`, `RLIMIT_CORE=0`) so a crash cannot spill SSH plaintext or keys to a core file. On by default. |
 
@@ -358,7 +358,7 @@ or readiness check. Use `GET /readyz` on `ha.drain.readyz_addr` for that.
 $ sessionlayer-gateway health
 {
   "component": "SessionLayer Gateway",
-  "semver": "1.0.0",
+  "semver": "1.0.1",
   "protocol_range": "1.1-1.1",
   "status": "ok"
 }
@@ -370,7 +370,7 @@ $ sessionlayer-gateway health
 $ sessionlayer-gateway --version-json
 {
   "component": "SessionLayer Gateway",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "protocols": {
     "controlPlaneGatewayGrpc": {
       "min": "1.1",
