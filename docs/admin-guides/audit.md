@@ -319,6 +319,14 @@ failure. It can never roll back or slow the audited action itself.
 
 The shipped default emits each event as a structured `audit.forward` JSON
 log line. Point your log collector at it and you have off-box audit today.
+
+> **Experimental:** the JSON of the `audit.forward` line is EXPERIMENTAL in 1.0
+> ([Known limitations](../known-limitations.md#experimental-in-10)): its fields
+> can change in a minor release. The line is the stored event serialized as
+> JSON. Its `version` field is the stored row's internal update counter, used
+> for optimistic locking; it is not a version of the format, and the format
+> carries no version number in 1.0. Check continuity with `prevHash` and
+> `recordHash`, never with `version`.
 For a native connector (Splunk HEC, Kafka, syslog, …), a deployment provides
 its own `AuditForwarder` bean, which replaces the default. The same pattern
 applies to the storage seams: `AuditEventStore` (Postgres today) and
