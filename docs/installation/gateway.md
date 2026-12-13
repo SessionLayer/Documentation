@@ -27,7 +27,7 @@ Prerequisites:
 | | Container (recommended) | Bare-metal / VM (systemd) |
 |---|---|---|
 | SSH port | high port (`:2222`), Service/LB maps `:22` to it | binds `:22` directly |
-| Privilege | starts non-root (uid 65532) | starts root, drops after bind |
+| Privilege | starts non-root (uid 65532) | starts root; see [the hardened profile](#turn-on-the-hardened-profile) |
 | Assets | `deploy/helm/sessionlayer-gateway/`, or the EXAMPLE `deploy/kubernetes/gateway.yaml` | `deploy/systemd/sessionlayer-gateway.service` |
 | Filesystem | read-only rootfs + Landlock | `ProtectSystem=strict` + Landlock |
 | Egress control | the chart's `networkPolicy.*`, or the EXAMPLE `deploy/kubernetes/networkpolicy.yaml` | host firewall |
@@ -82,6 +82,37 @@ Deploy `$DIGEST`, not the tag. A registry tag can be re-pushed to different
 bytes and the manifest that names it looks unchanged.
 [Supply chain](../security/supply-chain.md) covers reading the image's SBOM and
 the rest of the release evidence.
+
+## Get the binary (bare metal)
+
+A bare-metal Gateway runs the release binary under the systemd unit from a
+checkout at the tag. Take the binary from the GitHub Release and verify its
+signature before it runs:
+
+```bash
+git clone --depth 1 --branch "$TAG" https://github.com/SessionLayer/Gateway.git
+cd Gateway
+
+BIN="sessionlayer-gateway-${TAG#v}-linux-amd64"
+curl -fsSLO "https://github.com/SessionLayer/Gateway/releases/download/$TAG/$BIN"
+curl -fsSLO "https://github.com/SessionLayer/Gateway/releases/download/$TAG/$BIN.sigstore.json"
+
+cosign verify-blob "$BIN" \
+  --bundle "$BIN.sigstore.json" \
+  --certificate-identity "https://github.com/SessionLayer/Gateway/.github/workflows/release.yml@refs/tags/$TAG" \
+  --certificate-oidc-issuer "https://token.actions.githubusercontent.com"
+
+sudo install -m 0755 "$BIN" /usr/local/bin/sessionlayer-gateway
+```
+
+```text
+Verified OK
+```
+
+[Supply chain](../security/supply-chain.md#verify-any-release-artifact) adds the
+provenance check and the signed `SHA256SUMS`.
+
+## Build from source
 
 Building from source stays supported, and then your build is your provenance.
 Build the binary the way the release does: `scripts/release-build.sh` compiles
@@ -239,11 +270,17 @@ docker run -d --name sessionlayer-gateway \
   -p 2222:2222 -p 9444:9444 \
   "ghcr.io/sessionlayer/gateway@$DIGEST"
 
-# bare-metal / systemd
+# bare-metal / systemd, from the Gateway checkout
+sudo install -d -m 0700 /var/lib/sessionlayer-gateway
 sudo cp deploy/systemd/sessionlayer-gateway.service /etc/systemd/system/
 sudo systemctl daemon-reload
 sudo systemctl enable --now sessionlayer-gateway
 ```
+
+The unit makes the whole file system read-only except `data_dir`, which must
+exist before the first start. Without it the unit fails in a loop with
+`status=226/NAMESPACE` and `Failed to set up mount namespacing:
+/var/lib/sessionlayer-gateway: No such file or directory`.
 
 The Gateway generates a keypair locally, sends a CSR, receives its
 generation-0 mTLS identity, and persists it under `data_dir`. The private key
@@ -355,15 +392,14 @@ static-validation-only status they ship with.
 
 ## Turn on the hardened profile
 
-The binary hardens itself at startup: privilege drop (bare-metal), a Landlock
-filesystem and egress sandbox, and a seccomp syscall allow-list. The
+The binary hardens itself at startup: a Landlock filesystem and egress
+sandbox, a seccomp syscall allow-list, and on bare metal a privilege drop. The
 container/systemd assets add the OS layer on top. Neither layer trusts the
 other. `hardening` is a top-level key of the same `gateway.json`:
 
 ```json
 {
   "hardening": {
-    "run_as_user": "sessionlayer",
     "landlock": {
       "enabled": true,
       "read_only_paths": ["/etc/sessionlayer", "/etc/ssl/certs", "/etc/resolv.conf",
@@ -378,6 +414,21 @@ other. `hardening` is a top-level key of the same `gateway.json`:
 
 The file is strict JSON: no comments, no trailing commas. Merge this key into
 the object you wrote above rather than keeping it in a second file.
+
+`hardening.run_as_user` is the privilege drop: a Gateway started as root binds
+its ports, then becomes that user. It is for bare metal only. In a container
+leave it out: the image already runs as uid 65532, and a Gateway that is not
+root refuses to start with `run_as_user` set.
+
+> **Warning:** in 1.0.0, do not set `run_as_user` on bare metal either. The
+> Gateway writes `data_dir`, its recording spool included, as root before the
+> drop, and after it can no longer write there, so every session is refused with
+> `session cannot start: recording unavailable`
+> ([Known limitations](../known-limitations.md#the-gateways-privilege-drop-breaks-recording-on-bare-metal)).
+> Without it, the systemd Gateway stays uid 0, confined by the unit (its
+> capability bounding set, `NoNewPrivileges=yes`, `ProtectSystem=strict`) and by
+> Landlock and seccomp. Where that is not acceptable, run the container image,
+> which starts unprivileged.
 
 `read_only_paths` has no default, and Landlock denies whatever no rule
 allows. An empty list therefore confines the Gateway to `data_dir` alone,
@@ -439,6 +490,8 @@ first. The Gateway logs the moment it has an identity and is listening:
 
 ```bash
 docker logs sessionlayer-gateway 2>&1 | grep "outer SSH leg listening"
+# systemd:
+sudo journalctl -u sessionlayer-gateway | grep "outer SSH leg listening"
 ```
 
 ```text

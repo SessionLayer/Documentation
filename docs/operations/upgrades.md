@@ -86,6 +86,83 @@ change replaces the whole container without one. Verifying the image digest
 before you pin it is the equivalent control, and it has to be a deliberate
 step, because nothing in a `helm upgrade` performs it for you.
 
+## Run the upgrade
+
+Back up the database and record its migrations first
+([Before you upgrade](#before-you-upgrade)). The commands below use `TAG`,
+the release you upgrade to.
+
+### With Helm
+
+Move each release to the new chart and the verified image digest, keeping its
+values, in the order above. `cp` is the Control Plane release name
+[Deploy with Helm](../installation/helm.md) uses; repeat with each Gateway,
+Agent and Dashboard release, its chart and its image:
+
+```bash
+TAG=v1.0.0
+DIGEST=$(docker buildx imagetools inspect "ghcr.io/sessionlayer/controlplane:$TAG" \
+  --format '{{json .Manifest}}' | jq -r .digest)
+
+helm upgrade cp oci://ghcr.io/sessionlayer/charts/sessionlayer-controlplane \
+  --namespace sessionlayer --version "${TAG#v}" \
+  --reuse-values --set image.digest="$DIGEST"
+```
+
+Verify the chart and the digest before each one
+([Supply chain](../security/supply-chain.md#verify-a-helm-chart)). The
+Gateway and Agent binaries run inside their pods, so check what is running
+there:
+
+```bash
+kubectl -n sessionlayer exec deploy/<gateway-deployment> -- sessionlayer-gateway --version-json
+kubectl -n sessionlayer exec ds/<agent-daemonset> -- sessionlayer-agent --version-json
+```
+
+Replace `<gateway-deployment>` and `<agent-daemonset>` with the names
+`kubectl -n sessionlayer get deploy,ds` lists.
+
+### On systemd
+
+Fetch and verify each new artifact as its installation page does:
+[the jar](../installation/control-plane.md#get-it),
+[the Gateway binary](../installation/gateway.md#get-the-binary-bare-metal) and
+[the Agent binary with its two bundles](../installation/agent.md#verify-the-binary-before-it-runs),
+each from a checkout or directory of the new tag. Then, on each Control Plane
+host in turn:
+
+```bash
+sudo cp dist/controlplane.jar /opt/sessionlayer/controlplane.jar
+sudo systemctl restart sessionlayer-control-plane
+```
+
+On each Gateway host, one at a time. `systemctl stop` sends the `SIGTERM`, and
+returns once the drain has finished and the process has exited:
+
+```bash
+sudo systemctl stop sessionlayer-gateway
+sudo install -m 0755 "$BIN" /usr/local/bin/sessionlayer-gateway
+sudo systemctl start sessionlayer-gateway
+```
+
+On each Agent node, through the verifier, then the new release's bundles at
+the `--self-*` paths, then a restart:
+
+```bash
+sudo sessionlayer-agent update \
+  --candidate "./$BIN" --install-to /usr/local/bin/sessionlayer-agent \
+  --blob-bundle "./$BIN.sigstore.json" --provenance "./$PROV" \
+  --trusted-root /etc/sessionlayer/trusted_root.json
+sudo install -m 0644 "./$BIN.sigstore.json" /etc/sessionlayer/sessionlayer-agent.cosign.sigstore.json
+sudo install -m 0644 "./$PROV" /etc/sessionlayer/sessionlayer-agent.provenance.sigstore.json
+sudo systemctl restart sessionlayer-agent
+```
+
+> **Warning:** replace the `--self-*` bundles before the restart. Against the
+> old release's bundles the new binary refuses to start (`self-verification
+> failed - refusing to run (verify-before-run): artifact digest is not attested`,
+> exit 1), and the unit restarts in a loop until they match.
+
 ## Upgrading to 1.0
 
 1.0 needs a fresh database. A database written by a pre-1.0 build stores
@@ -162,10 +239,11 @@ psql "$CP_DSN" -c "SELECT installed_rank, version, script, success
 ```
 
 ```text
- installed_rank | version |      script      | success
-----------------+---------+------------------+---------
-              1 | 1       | V1__baseline.sql | t
-(1 row)
+ installed_rank | version |               script                | success
+----------------+---------+-------------------------------------+---------
+              1 | 1       | V1__baseline.sql                    | t
+              2 | 2       | V2__ca_key_material_keep_active.sql | t
+(2 rows)
 ```
 
 ### Control Plane
