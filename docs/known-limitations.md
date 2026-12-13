@@ -388,6 +388,20 @@ would not have shown.
 Workaround: run your own load and failure tests at your scale before production. See
 [Capacity planning](operations/capacity-planning.md).
 
+### Two Gateway dependencies are unmaintained upstream
+
+The Gateway's dependency audit (`cargo audit` and `cargo deny`) ignores two
+RustSec notices of the informational kind, on purpose:
+
+- RUSTSEC-2026-0543: `chrono` is unmaintained. The Gateway gets it through
+  `russh-util` and `serde_with`, and no semver-compatible alternative exists.
+- RUSTSEC-2026-0440: `astral-tokio-tar` is unmaintained. It is a test-only
+  dependency of `testcontainers` and is not in the released binary or image.
+
+Neither notice reports a vulnerability. Impact: none known today, but a
+vulnerability found later in either crate would get no upstream fix. A later
+release replaces or drops both.
+
 ## Experimental in 1.0
 
 These ship, labelled, outside the compatibility promise: they can change or go in any minor release.

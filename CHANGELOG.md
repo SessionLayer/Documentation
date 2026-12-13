@@ -3,6 +3,14 @@
 Notable changes to the SessionLayer documentation, by release. Versions follow
 [Semantic Versioning](https://semver.org/); release tags are `vX.Y.Z`.
 
+## Unreleased
+
+- Known limitations: Gateway dependencies that are unmaintained upstream,
+  RUSTSEC-2026-0543 (`chrono`) and RUSTSEC-2026-0440 (`astral-tokio-tar`),
+  both informational and accepted for 1.0.1.
+- Audit: the `audit.forward` JSON is marked EXPERIMENTAL where it is described,
+  and its `version` field is explained.
+
 ## 1.0.0 (2026-12-13)
 
 The documentation of SessionLayer 1.0.0: the Control Plane, Gateway, Agent and

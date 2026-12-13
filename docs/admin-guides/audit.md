@@ -326,6 +326,14 @@ applies to the storage seams: `AuditEventStore` (Postgres today) and
 second implementation, so a deployment can substitute backends without
 touching call sites.
 
+**Experimental:** the JSON of the `audit.forward` line is EXPERIMENTAL in 1.0
+([Known limitations](../known-limitations.md#experimental-in-10)): its fields
+can change in a minor release. The line is the stored event serialized as
+JSON. Its `version` field is the stored row's internal update counter, used
+for optimistic locking; it is not a version of the format, and the format
+carries no version number in 1.0. Check continuity with `prevHash` and
+`recordHash`, never with `version`.
+
 > **Warning:** off-box forwarding to an independent SIEM is a production
 > precondition, not an optional nicety. The chain cannot show a truncated
 > tail, or tell the Control Plane's events from rows appended with its runtime
