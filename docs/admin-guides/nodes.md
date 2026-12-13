@@ -97,7 +97,14 @@ the platform's [host CA](certificate-authorities.md) is accepted when you
 register one, but 1.0 does not issue node host certificates, so the pinned key
 is the usual anchor. Neither path trusts on first use. Fetch the host key over a channel you already trust
 (your existing config management, or the node's console), for example the
-contents of `/etc/ssh/ssh_host_ecdsa_key.pub` on the node.
+contents of `/etc/ssh/ssh_host_ed25519_key.pub` on the node.
+
+Pin the key the Gateway will be shown. A node's `sshd` presents one host key
+per connection: the first type in the Gateway's list that the node has. The
+Gateway lists Ed25519 first, then ECDSA (P-256, P-384, P-521), then RSA. So on
+a node with an Ed25519 host key, pin that one. A pinned ECDSA key on such a
+node aborts every session, and the Gateway logs `presented host key matched
+neither a trusted host-CA cert nor a pinned key`.
 
 ```bash
 curl -s https://cp.example.com/v1/nodes \
@@ -107,7 +114,7 @@ curl -s https://cp.example.com/v1/nodes \
     "name": "web-01",
     "address": "10.20.0.15:22",
     "labels": { "env": "prod", "role": "web" },
-    "pinnedHostKey": "ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBExampleOnlyNotARealKey= root@web-01"
+    "pinnedHostKey": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExampleOnlyNotARealKey root@web-01"
   }'
 ```
 
@@ -167,7 +174,7 @@ curl -s https://cp.example.com/v1/nodes \
     "name": "web-02",
     "connectorKind": "agent",
     "labels": { "env": "prod", "role": "web" },
-    "pinnedHostKey": "ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBExampleOnlyNotARealKey= root@web-02"
+    "pinnedHostKey": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExampleOnlyNotARealKey root@web-02"
   }'
 ```
 
@@ -177,7 +184,8 @@ a node the Gateway will try to dial.
 The host anchor is required here for the same reason an agentless node needs
 one. The Gateway runs the same host-identity verification on the inner SSH
 leg whichever connector reached the node, and aborts the session when it has
-nothing to verify against.
+nothing to verify against. Pick the key as for an agentless node: on a node
+with an Ed25519 host key, pin that one.
 
 A join is refused if the name is already registered as `agentless`. The two
 models are not interchangeable after enrollment: the Control Plane would hand
@@ -307,7 +315,7 @@ aborts. Replace the set with the anchor the node actually presents now:
 curl -s -X PUT https://cp.example.com/v1/nodes/$NODE_ID/host-anchors \
   -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
-  -d '{ "pinnedHostKey": "ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBExampleOnlyNotARealKey= root@web-01" }'
+  -d '{ "pinnedHostKey": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExampleOnlyNotARealKey root@web-01" }'
 ```
 
 The `PUT` is a whole-set replace in one transaction, so the node is never

@@ -362,6 +362,22 @@ Impact: a Gateway given such a host key does not start.
 Workaround: use an Ed25519 host key, or generate a new P-256 key and check that the Gateway starts
 with it. See [Gateway configuration](reference/config-gateway.md).
 
+### The Gateway's privilege drop breaks recording on bare metal
+
+`hardening.run_as_user` makes a Gateway started as root drop to that user after it binds. The
+Gateway creates its data directory's contents, the recording spool among them, as root before the
+drop, and the systemd unit gives root no capability to reach files it does not own. Whichever user
+owns `data_dir`, one side of the drop cannot use it.
+
+Impact: a bare-metal Gateway with `run_as_user` set refuses every session with
+`session cannot start: recording unavailable`, and logs
+`recording setup failed ... Permission denied (os error 13)`. Container deployments are not
+affected: the image starts unprivileged and sets no `run_as_user`.
+
+Workaround: leave `run_as_user` unset on systemd. The Gateway then keeps uid 0 inside the unit's
+sandbox, with Landlock and seccomp. Or run the container image. See
+[Install the Gateway](installation/gateway.md#turn-on-the-hardened-profile).
+
 ### Cloud KMS backends are validated against emulators
 
 The AWS KMS and Azure Key Vault CA backends are tested against API emulators (local-kms and Lowkey

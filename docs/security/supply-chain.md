@@ -390,7 +390,7 @@ a timestamp not bound to this artifact all exit 2.
 ### 3. Update through the verifier
 
 ```bash
-sessionlayer-agent update \
+sudo sessionlayer-agent update \
   --candidate     ./sessionlayer-agent-1.0.1-linux-amd64 \
   --install-to    /usr/local/bin/sessionlayer-agent \
   --blob-bundle   ./sessionlayer-agent-1.0.1-linux-amd64.sigstore.json \

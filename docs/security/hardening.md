@@ -331,15 +331,14 @@ sessionlayer.session-limits.default-idle-timeout-seconds=900
 ## 7. Gateway: hardened profile + default-deny network
 
 The Gateway is Tier-0, the only place session plaintext exists. Run it with
-the full in-process profile (privilege drop after binding `:22`, seccomp
-enforce, Landlock, coredumps off). Add `hardening` as a top-level key of the
+the full in-process profile (seccomp enforce, Landlock, coredumps off). Add
+`hardening` as a top-level key of the
 `/etc/sessionlayer/gateway.json` you wrote in
 [Install the Gateway](../installation/gateway.md):
 
 ```json
 {
   "hardening": {
-    "run_as_user": "sessionlayer",
     "landlock": {
       "enabled": true,
       "read_only_paths": ["/etc/sessionlayer", "/etc/ssl/certs", "/etc/resolv.conf",
@@ -358,8 +357,10 @@ enforce, Landlock, coredumps off). Add `hardening` as a top-level key of the
 > before any hardening is applied. Merge the key above into your existing
 > object rather than pasting the block on its own.
 
-`run_as_user` drops privilege after the bind on bare metal and does nothing in
-the container image, which already starts non-root.
+`run_as_user` drops privilege after the bind on bare metal. In the container
+image, which already starts non-root, it is a startup error. In 1.0.0 it also
+makes a bare-metal Gateway refuse every session, so leave it out on both
+([Known limitations](../known-limitations.md#the-gateways-privilege-drop-breaks-recording-on-bare-metal)).
 
 Roll seccomp out as `off → log → enforce`: in `log` mode, run a full
 shell/exec/SFTP session and confirm `dmesg`/auditd shows no unexpected

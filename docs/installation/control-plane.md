@@ -81,15 +81,43 @@ bytes and every manifest naming it looks unchanged.
 [Supply chain](../security/supply-chain.md) covers reading the image's SBOM and
 the rest of the release evidence.
 
-To run the jar directly, or to build either artifact yourself, build the jar
-the way the release does: `scripts/release-build.sh` compiles it inside a
-digest-pinned JDK image, so it needs only Docker and git, and writes
-`dist/controlplane.jar`. `deploy/Dockerfile` compiles nothing. It copies that
-jar into the image, so run the build script first:
+To run the jar directly, under systemd or by hand, start from a checkout at the
+tag, which also carries the systemd unit:
 
 ```bash
 git clone --depth 1 --branch "$TAG" https://github.com/SessionLayer/ControlPlane.git
 cd ControlPlane
+```
+
+Then take the release jar from the GitHub Release and verify its signature
+before it runs. The commands below expect it at `dist/controlplane.jar`:
+
+```bash
+JAR="controlplane-${TAG#v}.jar"
+curl -fsSLO "https://github.com/SessionLayer/ControlPlane/releases/download/$TAG/$JAR"
+curl -fsSLO "https://github.com/SessionLayer/ControlPlane/releases/download/$TAG/$JAR.sigstore.json"
+
+cosign verify-blob "$JAR" \
+  --bundle "$JAR.sigstore.json" \
+  --certificate-identity "https://github.com/SessionLayer/ControlPlane/.github/workflows/release.yml@refs/tags/$TAG" \
+  --certificate-oidc-issuer "https://token.actions.githubusercontent.com"
+
+mkdir -p dist && mv "$JAR" dist/controlplane.jar
+```
+
+```text
+Verified OK
+```
+
+[Supply chain](../security/supply-chain.md#verify-any-release-artifact) adds the
+provenance check and the signed `SHA256SUMS`.
+
+Or build the jar yourself, the way the release does: `scripts/release-build.sh`
+compiles it inside a digest-pinned JDK image, so it needs only Docker and git,
+and writes the same `dist/controlplane.jar`. `deploy/Dockerfile` compiles
+nothing. It copies that jar into the image, so run the build script first:
+
+```bash
 scripts/release-build.sh dist amd64
 ls dist/controlplane.jar
 
@@ -313,6 +341,15 @@ sudo systemctl daemon-reload
 sudo systemctl enable --now sessionlayer-control-plane
 ```
 
+The unit reads its configuration from `control-plane.env` alone, not from a
+properties file. Every `properties` block on this page goes into that file as
+an environment variable: upper-case the key and turn each `.` and `-` into
+`_`, so `sessionlayer.rest-security.basic-auth.username=installer` becomes
+`SESSIONLAYER_REST_SECURITY_BASIC_AUTH_USERNAME=installer`. A value goes in as
+it is, a BCrypt hash's `$` signs included: systemd does not expand variables
+in an `EnvironmentFile`. Without an IdP, set `SESSIONLAYER_OIDC_ENABLED=false`
+and delete the file's other `SESSIONLAYER_OIDC_*` lines.
+
 The unit runs under `DynamicUser=yes`: systemd allocates an unprivileged UID
 for the process's lifetime with no `useradd` step, since the Control Plane
 needs no privileged port and keeps no local state to own across restarts.
@@ -394,7 +431,12 @@ The same trap has a local form. If you reach the API as `localhost`, list
 `localhost` that resolves over IPv6 is judged against a rule you did not think
 you were writing. Addressing `127.0.0.1` explicitly avoids the question.
 
-Boot, then read the printed credential from the log.
+Boot, then read the printed credential from the log. Under systemd, that is
+the journal:
+
+```bash
+sudo journalctl -u sessionlayer-control-plane | grep -o 'FIRST-ADMIN BOOTSTRAP CREDENTIAL (shown once): [A-Za-z0-9_-]*'
+```
 
 > **Warning:** the credential is printed to the Control Plane's console on
 > first boot, so any log shipper attached to that output captures it, and it
@@ -418,10 +460,10 @@ curl -s https://cp.example.com/v1/bootstrap/claim \
 {"status":"provisioned"}
 ```
 
-> **Warning:** the log line that prints the credential suggests
-> `"subject":"<your-oidc-subject>"`. That is right only if you run an IdP.
-> Without one, sending an OIDC-shaped subject provisions an admin nobody can
-> authenticate as, and the bootstrap self-disables behind you.
+> **Warning:** the subject must be exactly the identity you will authenticate
+> as, as the log line says: your OIDC subject with an IdP, the Basic username
+> without one. Without an IdP, sending an OIDC-shaped subject provisions an
+> admin nobody can authenticate as, and the bootstrap self-disables behind you.
 
 Now create a service account and issue it a credential, authenticating with
 Basic. `-u installer` carries no password, so `curl` prompts for it on the
@@ -474,7 +516,9 @@ TOKEN=$(curl -s -u 'platform-admin-bot:<secret>' \
   https://cp.example.com/v1/oauth2/token | jq -r .access_token)
 ```
 
-That `$TOKEN` is what every other guide expects.
+That `$TOKEN` is what every other guide expects. It lasts five minutes
+(`sessionlayer.machine.token-ttl`), so when a later call answers `401`, run
+this exchange again.
 
 Finally, remove the four `basic-auth` properties and restart. Confirm it is
 gone: the startup warning should no longer appear, a Basic request should be

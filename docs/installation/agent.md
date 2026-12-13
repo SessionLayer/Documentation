@@ -28,14 +28,51 @@ Prerequisites:
 
 Agent releases ship with a Sigstore signature and SLSA provenance, and the
 Agent itself is the verifier: fully offline, against a pinned
-`trusted_root.json` you supply. Verify before the binary ever executes:
+`trusted_root.json` you supply
+([Supply chain](../security/supply-chain.md#1-pin-the-trust-root-once-per-fleet)
+shows where it comes from). The commands on this page use `TAG`, the release
+you install. Download the binary and its two bundles from the GitHub Release:
 
 ```bash
-sessionlayer-agent verify \
-  --binary ./sessionlayer-agent-candidate \
-  --blob-bundle ./sessionlayer-agent-candidate.sigstore.json \
-  --provenance ./sessionlayer-agent-candidate.provenance.sigstore.json \
+TAG=v1.0.0
+BIN="sessionlayer-agent-${TAG#v}-linux-amd64"
+PROV="sessionlayer-agent-${TAG#v}.provenance.sigstore.json"
+for f in "$BIN" "$BIN.sigstore.json" "$PROV"; do
+  curl -fsSLO "https://github.com/SessionLayer/Agent/releases/download/$TAG/$f"
+done
+```
+
+On a node with no Agent yet, the only copy of the verifier is the download
+itself, and a binary cannot vouch for itself. Check its signature with cosign
+first:
+
+```bash
+cosign verify-blob "$BIN" \
+  --bundle "$BIN.sigstore.json" \
+  --certificate-identity "https://github.com/SessionLayer/Agent/.github/workflows/release.yml@refs/tags/$TAG" \
+  --certificate-oidc-issuer "https://token.actions.githubusercontent.com"
+```
+
+```text
+Verified OK
+```
+
+Then the Agent's own verifier, which also binds the provenance to the binary
+and checks both against your pinned trust root, here at
+`/etc/sessionlayer/trusted_root.json`, before the binary ever runs as a
+daemon:
+
+```bash
+chmod +x "$BIN"
+./"$BIN" verify \
+  --binary "./$BIN" \
+  --blob-bundle "./$BIN.sigstore.json" \
+  --provenance "./$PROV" \
   --trusted-root /etc/sessionlayer/trusted_root.json
+```
+
+```text
+VERIFIED sha256:<digest> identity=https://github.com/SessionLayer/Agent/.github/workflows/release.yml@refs/tags/v1.0.0
 ```
 
 Exit 0 means it would be trusted to run; exit 2 means refused: wrong
@@ -43,12 +80,17 @@ identity, tampered bytes, forged chain, or a downgrade. Updates go through the
 same gate and are installed atomically only if they pass:
 
 ```bash
-sessionlayer-agent update \
+sudo sessionlayer-agent update \
   --candidate ./sessionlayer-agent-new \
   --blob-bundle ./new.sigstore.json --provenance ./new.provenance.sigstore.json \
   --trusted-root /etc/sessionlayer/trusted_root.json \
   --install-to /usr/local/bin/sessionlayer-agent
 ```
+
+`sudo` is for the install path, which root owns. Under systemd with
+`--verify-self`, put the new release's bundles at the `--self-*` paths before
+you restart, or the new binary refuses to start
+([Upgrades](../operations/upgrades.md#on-systemd)).
 
 Anti-rollback is on by default (a candidate older than the running version is
 refused). A running Agent can also re-check itself: `run --verify-self` with
@@ -166,18 +208,26 @@ startup failure for regimes that cannot accept it.
 with the flags in `SESSIONLAYER_AGENT_ARGS`, read from
 `/etc/sessionlayer/agent.env`. `deploy/systemd/agent.env.example` is a
 complete one to copy from, with `--verify-self` and its three bundle files.
-Install the binary you verified above and the two files:
+Both files are in an Agent checkout at the tag. Install them, the binary you
+verified above, and its two bundles at the paths the example's `--self-*`
+flags name:
 
 ```bash
-sudo install -m 0755 ./sessionlayer-agent-candidate /usr/local/bin/sessionlayer-agent
+git clone --depth 1 --branch "$TAG" https://github.com/SessionLayer/Agent.git
+sudo install -m 0755 "./$BIN" /usr/local/bin/sessionlayer-agent
 sudo install -d -m 0755 /etc/sessionlayer
-sudo install -m 0644 deploy/systemd/agent.env.example /etc/sessionlayer/agent.env
-sudo cp deploy/systemd/sessionlayer-agent.service /etc/systemd/system/
+sudo install -m 0644 Agent/deploy/systemd/agent.env.example /etc/sessionlayer/agent.env
+sudo cp Agent/deploy/systemd/sessionlayer-agent.service /etc/systemd/system/
+sudo install -m 0644 "./$BIN.sigstore.json" /etc/sessionlayer/sessionlayer-agent.cosign.sigstore.json
+sudo install -m 0644 "./$PROV" /etc/sessionlayer/sessionlayer-agent.provenance.sigstore.json
 ```
 
 Edit `/etc/sessionlayer/agent.env` for this node: its values are the example
-ones on this page, and the three `--self-*` files must be the bundles and
-trusted root of the release the binary came from.
+ones on this page. The third `--self-*` file is the trusted root you verified
+with, at `/etc/sessionlayer/trusted_root.json`, and `--bootstrap-ca-file` names
+the Control Plane's CA certificate at `/etc/sessionlayer/cp-mtls-ca.pem`. The
+`--self-*` bundles belong to the binary: replace them whenever you replace it
+([Upgrades](../operations/upgrades.md)).
 
 The unit runs with `DynamicUser=yes`, so no fixed user exists to own the
 join token file. Hand the token over as a systemd credential, which only this
