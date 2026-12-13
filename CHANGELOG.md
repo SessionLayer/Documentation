@@ -5,6 +5,13 @@ Notable changes to the SessionLayer documentation, by release. Versions follow
 
 ## Unreleased
 
+- Gateway 1.0.1: the Gateway installation pages (`installation/gateway.md`, the Gateway chart in
+  `installation/helm.md`) and its reference samples move to `v1.0.1`; the other components stay at
+  `1.0.0`. The bare-metal hardened profile takes `hardening.run_as_user` again, with the account it
+  needs, and says it requires Gateway 1.0.1. Known limitations moves the two Gateway 1.0.0 defects
+  1.0.1 fixes under "Fixed in 1.0.1", and Nodes says any host key can be the anchor from 1.0.1.
+- The bare-metal installs download and verify the release jar or binary, and the upgrade guide
+  gives its Helm and systemd commands (#80).
 - Known limitations: Gateway dependencies that are unmaintained upstream,
   RUSTSEC-2026-0543 (`chrono`) and RUSTSEC-2026-0440 (`astral-tokio-tar`),
   both informational and accepted for 1.0.1.

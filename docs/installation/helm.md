@@ -21,7 +21,7 @@ version. For example, with `values.yaml` your own values file for the
 Gateway chart, holding the values [Install the Gateway](gateway.md) sets:
 
 ```bash
-TAG=v1.0.0
+TAG=v1.0.1
 helm install gateway oci://ghcr.io/sessionlayer/charts/sessionlayer-gateway \
   --version "${TAG#v}" -f values.yaml
 ```
@@ -161,6 +161,7 @@ tag resolves to the chart's `appVersion`, which is the component release the
 chart was published for. A digest wins over a tag whenever both are set:
 
 ```bash
+TAG=v1.0.0
 DIGEST=$(docker buildx imagetools inspect "ghcr.io/sessionlayer/controlplane:$TAG" \
   --format '{{json .Manifest}}' | jq -r .digest)
 

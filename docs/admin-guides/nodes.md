@@ -99,11 +99,12 @@ is the usual anchor. Neither path trusts on first use. Fetch the host key over a
 (your existing config management, or the node's console), for example the
 contents of `/etc/ssh/ssh_host_ed25519_key.pub` on the node.
 
-Pin the key the Gateway will be shown. A node's `sshd` presents one host key
-per connection: the first type in the Gateway's list that the node has. The
-Gateway lists Ed25519 first, then ECDSA (P-256, P-384, P-521), then RSA. So on
-a node with an Ed25519 host key, pin that one. A pinned ECDSA key on such a
-node aborts every session, and the Gateway logs `presented host key matched
+Any of the node's host keys can be the anchor. A node's `sshd` presents one
+host key per connection, the first type in the Gateway's list that it has, and
+from Gateway 1.0.1 that list starts with the types of the node's anchors. A
+1.0.0 Gateway lists Ed25519 first whatever the anchor, so with it, pin the
+Ed25519 key on a node that has one. A pinned ECDSA key on such a node aborts
+every session through a 1.0.0 Gateway, which logs `presented host key matched
 neither a trusted host-CA cert nor a pinned key`.
 
 ```bash
@@ -184,8 +185,7 @@ a node the Gateway will try to dial.
 The host anchor is required here for the same reason an agentless node needs
 one. The Gateway runs the same host-identity verification on the inner SSH
 leg whichever connector reached the node, and aborts the session when it has
-nothing to verify against. Pick the key as for an agentless node: on a node
-with an Ed25519 host key, pin that one.
+nothing to verify against. Pick the key as for an agentless node.
 
 A join is refused if the name is already registered as `agentless`. The two
 models are not interchangeable after enrollment: the Control Plane would hand

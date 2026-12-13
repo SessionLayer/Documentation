@@ -362,22 +362,6 @@ Impact: a Gateway given such a host key does not start.
 Workaround: use an Ed25519 host key, or generate a new P-256 key and check that the Gateway starts
 with it. See [Gateway configuration](reference/config-gateway.md).
 
-### The Gateway's privilege drop breaks recording on bare metal
-
-`hardening.run_as_user` makes a Gateway started as root drop to that user after it binds. The
-Gateway creates its data directory's contents, the recording spool among them, as root before the
-drop, and the systemd unit gives root no capability to reach files it does not own. Whichever user
-owns `data_dir`, one side of the drop cannot use it.
-
-Impact: a bare-metal Gateway with `run_as_user` set refuses every session with
-`session cannot start: recording unavailable`, and logs
-`recording setup failed ... Permission denied (os error 13)`. Container deployments are not
-affected: the image starts unprivileged and sets no `run_as_user`.
-
-Workaround: leave `run_as_user` unset on systemd. The Gateway then keeps uid 0 inside the unit's
-sandbox, with Landlock and seccomp. Or run the container image. See
-[Install the Gateway](installation/gateway.md#turn-on-the-hardened-profile).
-
 ### Cloud KMS backends are validated against emulators
 
 The AWS KMS and Azure Key Vault CA backends are tested against API emulators (local-kms and Lowkey
@@ -417,6 +401,31 @@ RustSec notices of the informational kind, on purpose:
 Neither notice reports a vulnerability. Impact: none known today, but a
 vulnerability found later in either crate would get no upstream fix. A later
 release replaces or drops both.
+
+## Fixed in 1.0.1
+
+These applied to Gateway 1.0.0 and are fixed in the Gateway's 1.0.1 patch release. The other
+components are unchanged at 1.0.0.
+
+### Gateway 1.0.0: the privilege drop broke recording on bare metal
+
+A 1.0.0 Gateway with `hardening.run_as_user` set refused every session with
+`session cannot start: recording unavailable`, and logged
+`recording setup failed ... Permission denied (os error 13)`. It created its data directory's
+contents as root before the drop, and the systemd unit gives root no capability to reach files it
+does not own, so whichever user owned `data_dir`, one side of the drop could not use it. Container
+deployments were not affected.
+
+Gateway 1.0.1 takes its sockets and hands `data_dir` to the user as root, then drops before it
+opens `data_dir`. Upgrade the Gateway to 1.0.1 before you set `run_as_user`. See
+[Install the Gateway](installation/gateway.md#turn-on-the-hardened-profile).
+
+### Gateway 1.0.0: an ECDSA host-key anchor failed on a node that also had an Ed25519 key
+
+A 1.0.0 Gateway asked every node for an Ed25519 host key first, whatever the node's anchor. A node
+anchored by its ECDSA key that also had an Ed25519 key presented the Ed25519 one, and every session
+to it aborted at host verification. Gateway 1.0.1 asks for the anchored key types first, so any of
+a node's host keys can be its anchor. See [Nodes](admin-guides/nodes.md).
 
 ## Experimental in 1.0
 
