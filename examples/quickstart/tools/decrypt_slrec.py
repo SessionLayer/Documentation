@@ -492,8 +492,8 @@ def read_recording(path, keyring: dict, record: dict | None = None) -> Verdict:
 
 
 def write_payload(path, keyring: dict, v: Verdict, emit) -> None:
-    """Decrypts the object again, passing the payload to `emit`, and fails if the bytes
-    are not the ones `read_recording` verified."""
+    """Decrypts again, passing the payload to `emit`; fails if the bytes are not the
+    ones `read_recording` verified."""
     again = Verdict()
     try:
         with _open_object(path) as f:
@@ -754,10 +754,10 @@ def _read_file(path: str, what: str) -> bytes:
 
 
 class Snapshot:
-    """The object, read from its path once, into a private temporary file with no name
-    (ciphertext only, in TMPDIR). Every pass reads this copy: the bytes checked are the
-    bytes written, so a file replaced or rewritten at the path while the tool runs cannot
-    reach the output, and every check is done before the first byte is written."""
+    """The object, read from its path once into a nameless private temporary file in
+    TMPDIR (ciphertext only). Every pass reads this copy, so the bytes checked are the
+    bytes written: a file replaced at the path while the tool runs cannot reach the
+    output, and every check is done before the first byte is written."""
 
     def __init__(self, path: str):
         self.path = path

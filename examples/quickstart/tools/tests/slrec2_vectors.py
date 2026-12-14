@@ -300,7 +300,6 @@ class Writer:
         }
 
 
-# ---------------------------------------------------------------- GCM tags equal under two keys
 _R = 0xE1 << 120
 
 
@@ -358,7 +357,6 @@ def collide(k1, n1, k2, n2, a, c, free):
     return c1 + t1
 
 
-# ---------------------------------------------------------------- payload records
 RID = "6f1c3a52-9b0e-4d7a-8c11-2f4e5d6a7b8c"
 RID_OTHER = "6f1c3a52-9b0e-4d7a-8c11-2f4e5d6a7b8d"
 SID = "0d9e8f7a-6b5c-4d3e-8f21-0a1b2c3d4e5f"
@@ -452,7 +450,6 @@ def _basic_records() -> list:
     return recs
 
 
-# ---------------------------------------------------------------- the manifest
 class Manifest:
     def __init__(self, out_dir: str):
         self.out_dir, self.vectors, self.keys = out_dir, [], {}

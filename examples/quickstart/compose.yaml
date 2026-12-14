@@ -24,9 +24,9 @@ services:
       start_period: 5s
 
   # S3-compatible WORM store. The Control Plane creates the recordings bucket
-  # with Object Lock on first start; nothing here pre-creates it. The image is
-  # pinned by digest (weed 4.56). `seaweedfs/s3.json` holds the one S3 identity,
-  # whose DEV-ONLY keys are the Control Plane's built-in development defaults.
+  # with Object Lock on first start; nothing here pre-creates it. `seaweedfs/s3.json`
+  # holds the one S3 identity, whose DEV-ONLY keys are the Control Plane's built-in
+  # development defaults.
   seaweedfs:
     image: ghcr.io/sessionlayer/mirror:chrislusf-seaweedfs-4.56-01e431db4f26@sha256:01e431db4f26c46be5c9a038e52931e7a067066b4d1fa3cbf08f720481f8466d
     command:
@@ -35,9 +35,8 @@ services:
       - -s3.config=/etc/s3.json
       - -master.volumeSizeLimitMB=64
       - -volume.max=20
-    # Published so the replay signed URL is fetchable from your machine
-    # (the URL names the in-network host `seaweedfs`; the guide maps it with
-    # `curl --connect-to`).
+    # Published so the replay signed URL is fetchable from your machine (the URL
+    # names the in-network host `seaweedfs`; the guide maps it with `curl --connect-to`).
     ports:
       - "127.0.0.1:8333:8333"
     volumes:
@@ -85,8 +84,8 @@ services:
       start_period: 90s
 
   # One-shot provisioning written straight to the database so the guide can start
-  # at the interesting part; every item it seeds has a REST API a real install uses
-  # instead (see seed/seed.sh). Idempotent across re-runs of `docker compose up`.
+  # at the interesting part; a real install uses the REST API for each item (see
+  # seed/seed.sh). Idempotent across re-runs of `docker compose up`.
   seed:
     build: ./seed
     volumes:

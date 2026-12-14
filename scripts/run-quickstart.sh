@@ -40,9 +40,8 @@ repo="$(cd "$(dirname "$self")/.." && pwd)"
 guide="docs/getting-started/quickstart.md"
 stack="examples/quickstart"
 
-# The guide's ```bash blocks, numbered <step>.<n> by the "## <step>." heading
-# they sit under. Adding, removing or moving a block means updating this list
-# and qs_check below.
+# The guide's ```bash blocks, numbered <step>.<n> under their "## <step>." heading.
+# A changed block means updating this list and qs_check below.
 expected_blocks="1.1 1.2 2.1 2.2 3.1 4.1 5.1 6.1 6.2 7.1 8.1 8.2 8.3 8.4 8.5 9.1"
 
 usage() {
@@ -50,9 +49,8 @@ usage() {
   exit 2
 }
 
-# --- The walk: runs as its own bash process, so the guide's variables live
-# --- in a shell of their own. Everything here is prefixed qs_ to stay out of
-# --- the guide's way.
+# The walk runs as its own bash process so the guide's variables live in a shell
+# of their own; everything here is prefixed qs_ to stay out of their way.
 
 qs_fail() {
   printf 'FAIL [block %s]: %s\n' "$qs_current" "$*" >&2
@@ -178,7 +176,7 @@ qs_check() {
   esac
 }
 
-# Print a block's output; stderr only its tail, the whole of it is in --out.
+# stderr only its tail; the whole of it is in --out.
 qs_show() {
   echo "--- stdout"
   cat "$(qs_file stdout)"
@@ -187,8 +185,7 @@ qs_show() {
   tail -n "$1" "$(qs_file stderr)"
 }
 
-# Keep the stack's logs current after every block: the guide's last block
-# removes the stack, and a failed block may leave nothing else behind.
+# Snapshot the logs after every block: the guide's last block removes the stack.
 qs_snapshot() {
   [ -n "$(docker compose -p "$qs_project" ps -a -q 2>/dev/null)" ] || return 0
   docker compose -p "$qs_project" logs --no-color --timestamps >"$qs_out/compose.log" 2>&1 || true
@@ -241,8 +238,6 @@ if [ "${1:-}" = "--walk" ]; then
   walk "$2" "$3"
   exit 0
 fi
-
-# --- The runner.
 
 artifacts=""
 cp_jar=""

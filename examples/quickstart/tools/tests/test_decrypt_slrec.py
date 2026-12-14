@@ -394,10 +394,10 @@ def check_tool(checks: Checks, tool_path: str, tool, manifest_path: str) -> None
         tool.MAX_OBJECT_LEN = saved
     checks.result("limit_exceeded, with the length counted while streaming", problems)
 
-    # Section 5.2: the tool checks the 0x04 prefix and the coordinate ranges itself. The
-    # cryptography release in use may reject these encodings anyway, which would hide a
-    # missing check, so run the two vectors against a point decoder that accepts the
-    # hybrid form and unreduced coordinates, as some libraries do.
+    # Section 5.2: the tool checks the 0x04 prefix and coordinate ranges itself. The
+    # installed cryptography may reject these encodings anyway and hide a missing
+    # check, so run the two vectors against a decoder that accepts the hybrid form and
+    # unreduced coordinates, as some libraries do.
     descriptor = ec.EllipticCurvePublicKey.__dict__["from_encoded_point"]
     strict = ec.EllipticCurvePublicKey.from_encoded_point
 
@@ -423,7 +423,7 @@ def check_tool(checks: Checks, tool_path: str, tool, manifest_path: str) -> None
             f.write(base)
     checks.result("enc prefix and coordinates are checked by the tool, not left to the library", problems)
 
-    # --text: the terminal output only, with no control character but tab and newline (15.6).
+    # Section 15.6: no control character but tab and newline.
     run = run_tool(tool_path, ["--key", key_path, "--record", rec_path, "--text", path])
     text = run.stdout.decode("utf-8")
     problems = []
@@ -435,7 +435,6 @@ def check_tool(checks: Checks, tool_path: str, tool, manifest_path: str) -> None
         problems.append("keystrokes were rendered")
     checks.result("--text renders output events with control sequences removed", problems)
 
-    # --forensic with --text: an INCOMPLETE prefix rendered like a recording, exit status 9.
     problems = []
     cut_path = os.path.join(work, "missing-final.slrec")
     with open(cut_path, "wb") as f:
@@ -471,7 +470,6 @@ def check_tool(checks: Checks, tool_path: str, tool, manifest_path: str) -> None
             problems.append(f"{name}: exit {run.returncode}, stdout {run.stdout[:40]!r}")
     checks.result("--text reports a non-conforming header record (R8)", problems)
 
-    # The raw payload is not written to a terminal.
     master, slave = pty.openpty()
     try:
         run = run_tool(tool_path, ["--key", key_path, "--record", rec_path, path], stdout=slave)
@@ -495,7 +493,6 @@ def check_tool(checks: Checks, tool_path: str, tool, manifest_path: str) -> None
         problems.append(f"exit {run.returncode}, {len(seen)} bytes on the terminal")
     checks.result("the raw payload is not written to a terminal", problems)
 
-    # A file that changes between the verifying pass and the writing pass.
     v = tool.read_recording(path, keyring, record)
     with open(path, "wb") as f:
         f.write(base64.b64decode(vectors["forged-unanchored"]["object_b64"]))
@@ -509,9 +506,8 @@ def check_tool(checks: Checks, tool_path: str, tool, manifest_path: str) -> None
         f.write(base)
     checks.result("an object that changes while it is read is refused", problems)
 
-    # The command line reads the object once. A file swapped at the path after the tool
-    # has checked it (the window the writing pass used to read in) cannot reach the
-    # output: what is written is the payload that was checked.
+    # The command line reads the object once, so a file swapped at the path after
+    # the check cannot reach the output.
     forged = base64.b64decode(vectors["forged-unanchored"]["object_b64"])
     real_read = tool.read_recording
 
@@ -540,7 +536,6 @@ def check_tool(checks: Checks, tool_path: str, tool, manifest_path: str) -> None
         problems.append(f"exit {status}, {len(written)} bytes written, not the payload that was checked")
     checks.result("an object swapped after it is checked cannot reach the output", problems)
 
-    # Usage errors exit 64 and write nothing.
     bad_record = os.path.join(work, "dup.json")
     with open(bad_record, "w") as f:
         f.write('{"id":"a","id":"b"}')

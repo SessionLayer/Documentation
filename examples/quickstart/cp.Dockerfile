@@ -1,11 +1,10 @@
 # syntax=ghcr.io/sessionlayer/mirror:docker-dockerfile-1-572cebbc2b15@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183
 # CP_TAG is the git release tag without the v (what the release workflow signed
-# as). CP_JAR_VERSION is the jar's own filename version, from pom.xml's <version>.
-# They are equal today, but they remain separate build args because nothing
-# forces them to agree: the release workflow names the SBOM from the tag and
-# the jar from the pom, so an unbumped pom would silently ship a filename
-# that disagrees with the tag. compose.yaml sets both. Neither has a default
-# here, so a build that names no release fails instead of fetching a stale one.
+# as). CP_JAR_VERSION is the jar's filename version, from pom.xml. They are equal
+# today but kept separate: the release workflow names the jar from the pom, so an
+# unbumped pom would ship a filename that disagrees with the tag. compose.yaml sets
+# both; neither has a default, so a build that names no release fails instead of
+# fetching a stale one.
 FROM ghcr.io/sessionlayer/mirror:alpine-3.21-48b0309ca019@sha256:48b0309ca019d89d40f670aa1bc06e426dc0931948452e8491e3d65087abc07d AS fetch
 ARG CP_TAG
 ARG CP_JAR_VERSION
