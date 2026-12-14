@@ -3,8 +3,12 @@
 Notable changes to the SessionLayer documentation, by release. Versions follow
 [Semantic Versioning](https://semver.org/); release tags are `vX.Y.Z`.
 
-## Unreleased
+## 1.0.1 (2026-12-15)
 
+Corrections to the 1.0.0 documentation, and the Gateway 1.0.1 patch release. The
+Control Plane, Agent and Dashboard stay at `1.0.0`.
+
+- The quickstart installs Gateway 1.0.1.
 - Gateway 1.0.1: the Gateway installation pages (`installation/gateway.md`, the Gateway chart in
   `installation/helm.md`) and its reference samples move to `v1.0.1`; the other components stay at
   `1.0.0`. The bare-metal hardened profile takes `hardening.run_as_user` again, with the account it
