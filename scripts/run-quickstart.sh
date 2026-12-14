@@ -242,8 +242,6 @@ if [ "${1:-}" = "--walk" ]; then
   exit 0
 fi
 
-# --- The runner.
-
 artifacts=""
 cp_jar=""
 gateway_bin=""
