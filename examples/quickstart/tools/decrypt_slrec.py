@@ -757,7 +757,7 @@ class Snapshot:
     """The object, read from its path once into a nameless private temporary file in
     TMPDIR (ciphertext only). Every pass reads this copy, so the bytes checked are the
     bytes written: a file replaced at the path while the tool runs cannot reach the
-    output."""
+    output, and every check is done before the first byte is written."""
 
     def __init__(self, path: str):
         self.path = path
