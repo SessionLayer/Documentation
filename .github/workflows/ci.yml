@@ -6,8 +6,7 @@ on:
   pull_request:
   push:
     branches: [main]
-  # Nightly on main, so the checks are re-run without a commit: a pinned tool,
-  # base image or package the build fetches that stops resolving fails here the
+  # Nightly, so a pinned tool, base image or package that stops resolving fails the
   # day it happens rather than on the next docs change.
   schedule:
     - cron: "47 3 * * *"
@@ -40,9 +39,9 @@ jobs:
       - name: Build the recording decrypt tool image
         run: docker build -t decrypt-slrec examples/quickstart/tools
 
-      # Every SLREC2 vector through the decryptor the image ships, on the image's
-      # Python and pinned cryptography: the cases the tests build, and the shared
-      # vectors Contracts publishes (slrec-v2.md Section 16).
+      # Every SLREC2 vector through the decryptor the image ships, on its Python and
+      # pinned cryptography: the tests' own cases and the shared Contracts vectors
+      # (slrec-v2.md Section 16).
       - name: SLREC2 vectors through the decrypt tool
         run: >-
           docker run --rm -e PYTHONDONTWRITEBYTECODE=1
@@ -51,9 +50,9 @@ jobs:
           tests/test_decrypt_slrec.py --tool /opt/decrypt_slrec.py
           --vectors tests/vectors/slrec2-vectors.json
 
-  # A failed nightly run on main opens one tracking issue labelled
-  # nightly-failure, or comments on the one already open, so a red night is seen
-  # the next morning. 1.0 needs seven green nights in a row before rc.1 (EC-7).
+  # A failed nightly run on main opens (or comments on) the one nightly-failure
+  # tracking issue, so a red night is seen. 1.0 needs seven green nights in a row
+  # before rc.1 (EC-7).
   nightly-failure:
     needs: [gate]
     if: failure() && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'))

@@ -41,8 +41,8 @@ jobs:
       ARTIFACTS: ${{ inputs.artifacts || 'release' }}
     # Always the two repositories' main, and no build caches: code from a
     # dispatch-chosen ref would run with this repository's cache scope on main.
-    # The two builds take about three minutes cold. To try a branch, build it
-    # and run scripts/run-quickstart.sh --artifacts source locally.
+    # To try a branch, build it and run scripts/run-quickstart.sh --artifacts
+    # source locally.
     steps:
       - name: Checkout Documentation
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -90,9 +90,8 @@ jobs:
         with:
           tool: protoc
 
-      # mvnw makes one download attempt for the Maven distribution, so a single
-      # failed fetch from Maven Central would fail the run. Fetch it first, with
-      # retries. No cache, for the reason the job comment gives.
+      # mvnw makes one download attempt for the Maven distribution, so fetch it
+      # first, with retries. No cache, for the reason the job comment gives.
       - name: Fetch the Maven distribution
         if: env.ARTIFACTS == 'source'
         working-directory: ControlPlane
@@ -109,13 +108,10 @@ jobs:
             sleep $((attempt * 15))
           done
 
-      # With no cache, the build fetches every plugin and dependency, and Maven
-      # Central answers runner IPs with 429 for minutes at a time. A Control
-      # Plane that has .github/ci-maven-settings.xml resolves through Google's
-      # mirror of Maven Central instead; one without it resolves from Central.
-      # The mirror is not a cache: it serves the files Central serves, and
-      # nothing carries over from one run, or one ref, to the next, so the
-      # build still starts from a clean machine.
+      # Maven Central answers runner IPs with 429 for minutes at a time, so a
+      # Control Plane with .github/ci-maven-settings.xml resolves through Google's
+      # mirror instead; one without it uses Central. The mirror is not a cache:
+      # nothing carries over between runs, so the build still starts clean.
       - name: Build the Control Plane jar
         if: env.ARTIFACTS == 'source'
         working-directory: ControlPlane
@@ -163,8 +159,7 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
-  # A failed nightly run on main opens one tracking issue labelled
-  # nightly-failure, or comments on the one already open, as ci.yml does.
+  # As in ci.yml: a failed nightly opens or updates the nightly-failure issue.
   nightly-failure:
     needs: [quickstart]
     if: failure() && github.event_name == 'schedule'
